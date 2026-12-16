@@ -35,7 +35,7 @@ namespace VisualizadorEscPos
         public Estilo Estilo;
     }
 
-    enum TipoLinha { Texto, Corte, Aviso }
+    enum TipoLinha { Texto, Corte, Aviso, Imagem }
 
     class Linha
     {
@@ -44,6 +44,10 @@ namespace VisualizadorEscPos
         public TipoLinha Tipo;
         public string Aviso;
         public int Pontos;
+        public bool[,] Imagem;
+        public int Recuo;
+        public int LarguraReferencia;
+        public object Cache;
 
         public bool Vazia { get { return Trechos.Count == 0; } }
 
@@ -84,6 +88,14 @@ namespace VisualizadorEscPos
         Linha atual = new Linha();
         string dadosQr;
         readonly StringBuilder textoPendente = new StringBuilder();
+        int barrasModulo = 3;
+        int barrasAltura = 162;
+        int hriPosicao;
+        bool hriFonteB;
+        int qrModulo = 3;
+        int qrNivel;
+        byte[] bytesQr;
+        bool engolirAvanco;
         int inicioTexto;
 
         public readonly List<Linha> Linhas = new List<Linha>();
@@ -113,7 +125,7 @@ namespace VisualizadorEscPos
                 else if (b == 0x1D) Gs(ini);
                 else if (b == 0x1C) Fs(ini);
                 else if (b == 0x10) Dle(ini);
-                else if (b == 0x0A) { NovaLinha(); Registrar(ini, "LF  avança uma linha"); }
+                else if (b == 0x0A) { AvancarLinha(); Registrar(ini, "LF  avança uma linha"); }
                 else if (b == 0x0D) Registrar(ini, "CR  retorno de carro (ignorado)");
                 else if (b == 0x09) { Registrar(ini, "HT  tabulação"); Tabular(); }
                 else if (b == 0x0C) { NovaLinha(); Registrar(ini, "FF  fim de página"); }
@@ -292,9 +304,8 @@ namespace VisualizadorEscPos
                     {
                         int m = A();
                         int k = A() + A() * 256;
-                        Pular(m == 0 || m == 1 ? k : k * 3);
-                        Aviso("[imagem de " + k + " pontos de largura]");
-                        Registrar(ini, "ESC *  imagem em bits");
+                        ImagemEmColunas(m, k);
+                        Registrar(ini, "ESC * " + m + "  imagem em bits (" + k + " colunas)");
                     }
                     break;
                 case 'S':
@@ -445,22 +456,31 @@ namespace VisualizadorEscPos
                     Registrar(ini, "ESC p  abre a gaveta");
                     return true;
                 case (byte)'b':
-                    A(); A(); A(); A();
                     {
-                        int inicio = p;
-                        PularAteNulo();
-                        Aviso("[código de barras: " + Resumir(Decodificar(inicio, p - inicio - 1), 40) + "]");
+                        int tipo = A();
+                        int largura = A();
+                        int altura = A();
+                        int legenda = A();
+                        byte[] dados = LerAteNulo();
+                        int salvoHri = hriPosicao;
+                        hriPosicao = legenda != 0 ? 2 : 0;
+                        int[] mapa = { -1, 67, 68, -1, 70, 73, 69, 72, 65, 71 };
+                        int epson = tipo >= 0 && tipo < mapa.Length ? mapa[tipo] : -1;
+                        string nome = DesenharBarras(epson, dados, Math.Max(2, Math.Min(5, largura)), Math.Max(50, Math.Min(200, altura)));
+                        hriPosicao = salvoHri;
+                        Registrar(ini, "ESC b  código de barras " + nome + ": " + Resumir(Texto(dados), 40));
                     }
-                    Registrar(ini, "ESC b  código de barras");
                     return true;
                 case 0x81:
                     {
                         int tamanho = A() + A() * 256;
                         int inicio = p;
                         Pular(tamanho);
-                        string dados = tamanho > 2 ? Decodificar(inicio + 2, tamanho - 2) : "";
-                        Aviso(dados.Length == 0 ? "[QR code]" : "[QR code: " + Resumir(dados, 60) + "]");
-                        Registrar(ini, "ESC 0x81  QR code");
+                        int modulo = tamanho > 0 && inicio < d.Length ? d[inicio] : 5;
+                        int nivel = tamanho > 1 && inicio + 1 < d.Length ? NivelQr(d[inicio + 1], 1) : 1;
+                        byte[] dados = Fatia(inicio + 2, tamanho - 2);
+                        DesenharQr(dados, Math.Max(3, Math.Min(7, modulo)), nivel);
+                        Registrar(ini, "ESC 0x81  QR code: " + Resumir(Texto(dados), 60));
                     }
                     return true;
                 case 0xC6:
@@ -503,32 +523,29 @@ namespace VisualizadorEscPos
                         int m = A();
                         if (Bema && m == 'Q')
                         {
-                            A(); A(); A(); A();
+                            int nivel = A();
+                            int modulo = A();
+                            A(); A();
                             int tamanho = A() + A() * 256;
-                            int inicio = p;
+                            byte[] dados = Fatia(p, tamanho);
                             Pular(tamanho);
-                            string dados = Decodificar(inicio, tamanho);
-                            Aviso(dados.Length == 0 ? "[QR code]" : "[QR code: " + Resumir(dados, 60) + "]");
-                            Registrar(ini, "GS k Q  QR code (Bematech)");
+                            DesenharQr(dados, modulo == 0 ? 4 : Math.Max(1, Math.Min(16, modulo)), Math.Max(0, Math.Min(3, nivel)));
+                            Registrar(ini, "GS k Q  QR code (Bematech): " + Resumir(Texto(dados), 60));
                             break;
                         }
                         if (modelo == Modelo.Elgin && m == 11)
                         {
-                            int inicio = p;
-                            PularAteNulo();
-                            string dados = Decodificar(inicio, p - inicio - 1);
-                            int virgula = dados.IndexOf(',');
-                            if (virgula >= 0 && virgula < 3) dados = dados.Substring(virgula + 1);
-                            Aviso(dados.Length == 0 ? "[QR code]" : "[QR code: " + Resumir(dados, 60) + "]");
-                            Registrar(ini, "GS k 11  QR code (Elgin)");
+                            byte[] bruto = LerAteNulo();
+                            int nivel = bruto.Length > 0 ? NivelQr(bruto[0], 0) : 0;
+                            int virgula = Array.IndexOf(bruto, (byte)',');
+                            byte[] dados = virgula >= 0 && virgula < 4 ? Fatia(bruto, virgula + 1) : bruto;
+                            DesenharQr(dados, qrModulo, nivel);
+                            Registrar(ini, "GS k 11  QR code (Elgin): " + Resumir(Texto(dados), 60));
                             break;
                         }
-                        if (m <= 6)
-                            PularAteNulo();
-                        else
-                            Pular(A());
-                        Aviso("[código de barras]");
-                        Registrar(ini, "GS k  código de barras");
+                        byte[] codigo = m <= 6 ? LerAteNulo() : LerTamanho(A());
+                        string nome = DesenharBarras(m <= 6 ? m + 65 : m, codigo, barrasModulo, barrasAltura);
+                        Registrar(ini, "GS k " + m + "  código de barras " + nome + ": " + Resumir(Texto(codigo), 40));
                     }
                     break;
                 case '(':
@@ -540,15 +557,30 @@ namespace VisualizadorEscPos
                         if (fn == 'k' && tamanho >= 2 && inicio + 1 < d.Length && d[inicio] == 49)
                         {
                             int sub = d[inicio + 1];
+                            int arg = inicio + 2 < d.Length && tamanho > 2 ? d[inicio + 2] : 0;
                             if (sub == 80 && tamanho > 3)
                             {
-                                dadosQr = Decodificar(inicio + 3, tamanho - 3);
-                                Registrar(ini, "GS ( k  grava os dados do QR code");
+                                bytesQr = Fatia(inicio + 3, tamanho - 3);
+                                dadosQr = Texto(bytesQr);
+                                Registrar(ini, "GS ( k  grava os dados do QR code: " + Resumir(dadosQr, 60));
                             }
                             else if (sub == 81)
                             {
-                                Aviso(string.IsNullOrEmpty(dadosQr) ? "[QR code]" : "[QR code: " + Resumir(dadosQr, 60) + "]");
+                                if (bytesQr == null || bytesQr.Length == 0)
+                                    Aviso("[QR code sem dados]");
+                                else
+                                    DesenharQr(bytesQr, qrModulo, qrNivel);
                                 Registrar(ini, "GS ( k  imprime o QR code");
+                            }
+                            else if (sub == 67)
+                            {
+                                qrModulo = Math.Max(1, Math.Min(16, arg));
+                                Registrar(ini, "GS ( k  tamanho do módulo do QR code: " + qrModulo);
+                            }
+                            else if (sub == 69)
+                            {
+                                qrNivel = Math.Max(0, Math.Min(3, arg - 48));
+                                Registrar(ini, "GS ( k  correção de erro do QR code: " + "LMQH"[qrNivel]);
                             }
                             else
                                 Registrar(ini, "GS ( k  configuração do QR code");
@@ -560,12 +592,11 @@ namespace VisualizadorEscPos
                 case 'v':
                     {
                         A();
-                        A();
+                        int m = A();
                         int x = A() + A() * 256;
                         int y = A() + A() * 256;
-                        Pular((long)x * y);
-                        Aviso("[imagem " + (x * 8) + " x " + y + " pontos]");
-                        Registrar(ini, "GS v 0  imagem raster");
+                        ImagemRaster(x, y, m);
+                        Registrar(ini, "GS v 0  imagem raster de " + (x * 8) + " x " + y + " pontos");
                     }
                     break;
                 case '8':
@@ -598,8 +629,11 @@ namespace VisualizadorEscPos
                     Registrar(ini, "GS L  margem esquerda");
                     break;
                 case 'o':
-                    A(); A(); A(); A();
-                    Registrar(ini, "GS o  configuração do QR code (Elgin)");
+                    A();
+                    n = A();
+                    A(); A();
+                    if (n > 0) qrModulo = Math.Min(16, n);
+                    Registrar(ini, "GS o  configuração do QR code (Elgin), módulo " + n);
                     break;
                 case (char)0xF9:
                     n = A();
@@ -616,9 +650,25 @@ namespace VisualizadorEscPos
                     Registrar(ini, "GS P  unidades de movimento");
                     break;
                 case 'H':
+                    n = A();
+                    hriPosicao = n % 48 <= 3 ? n % 48 : 0;
+                    Registrar(ini, "GS H " + n + "  texto do código de barras: " + new[] { "não imprime", "acima", "abaixo", "acima e abaixo" }[hriPosicao]);
+                    break;
                 case 'h':
+                    n = A();
+                    barrasAltura = Math.Max(1, n);
+                    Registrar(ini, "GS h " + n + "  altura do código de barras: " + barrasAltura + " pontos");
+                    break;
                 case 'w':
+                    n = A();
+                    barrasModulo = Math.Max(1, Math.Min(6, n));
+                    Registrar(ini, "GS w " + n + "  largura do módulo do código de barras");
+                    break;
                 case 'f':
+                    n = A();
+                    hriFonteB = n % 48 == 1;
+                    Registrar(ini, "GS f " + n + "  fonte do texto do código de barras: " + (hriFonteB ? "B" : "A"));
+                    break;
                 case 'b':
                 case 'a':
                 case 'r':
@@ -792,6 +842,226 @@ namespace VisualizadorEscPos
             int espacos = 8 - (coluna % 8);
             for (int i = 0; i < espacos; i++)
                 AdicionarNaLinha(' ');
+        }
+
+        byte[] LerAteNulo()
+        {
+            int inicio = p;
+            while (p < d.Length && d[p] != 0) p++;
+            byte[] r = Fatia(inicio, p - inicio);
+            if (p < d.Length) p++;
+            return r;
+        }
+
+        byte[] LerTamanho(int tamanho)
+        {
+            byte[] r = Fatia(p, tamanho);
+            Pular(tamanho);
+            return r;
+        }
+
+        byte[] Fatia(int inicio, int tamanho)
+        {
+            int fim = Math.Min(d.Length, inicio + Math.Max(0, tamanho));
+            if (inicio >= fim)
+                return new byte[0];
+            byte[] r = new byte[fim - inicio];
+            Array.Copy(d, inicio, r, 0, r.Length);
+            return r;
+        }
+
+        static byte[] Fatia(byte[] origem, int inicio)
+        {
+            byte[] r = new byte[Math.Max(0, origem.Length - inicio)];
+            Array.Copy(origem, inicio, r, 0, r.Length);
+            return r;
+        }
+
+        string Texto(byte[] dados)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (byte b in dados)
+                sb.Append(b >= 0x20 ? tabela[b] : ' ');
+            return sb.ToString();
+        }
+
+        static int NivelQr(byte b, int padrao)
+        {
+            switch ((char)b)
+            {
+                case 'L': return 0;
+                case 'M': return 1;
+                case 'Q': return 2;
+                case 'H': return 3;
+                default: return padrao;
+            }
+        }
+
+        string DesenharBarras(int tipo, byte[] dados, int modulo, int altura)
+        {
+            string digitos = Encoding.ASCII.GetString(dados).Trim();
+            string legenda;
+            bool[] barras;
+            string nome;
+            switch (tipo)
+            {
+                case 65: nome = "UPC-A"; barras = CodigoBarras.UpcA(digitos, out legenda); break;
+                case 67: nome = "EAN-13"; barras = CodigoBarras.Ean13(digitos, out legenda); break;
+                case 68: nome = "EAN-8"; barras = CodigoBarras.Ean8(digitos, out legenda); break;
+                case 70: nome = "ITF"; barras = CodigoBarras.Itf25(digitos, out legenda); break;
+                case 73: nome = "CODE128"; barras = CodigoBarras.Code128(dados, out legenda); break;
+                case 66: nome = "UPC-E"; barras = null; legenda = null; break;
+                case 69: nome = "CODE39"; barras = null; legenda = null; break;
+                case 71: nome = "CODABAR"; barras = null; legenda = null; break;
+                case 72: nome = "CODE93"; barras = null; legenda = null; break;
+                default: nome = "tipo " + tipo; barras = null; legenda = null; break;
+            }
+
+            if (barras == null)
+            {
+                Aviso("[código de barras " + nome + ": " + Resumir(Texto(dados), 40) + "]");
+                return nome;
+            }
+
+            int largura = barras.Length * modulo;
+            bool[,] imagem = new bool[largura, altura];
+            for (int x = 0; x < largura; x++)
+                if (barras[x / modulo])
+                    for (int y = 0; y < altura; y++)
+                        imagem[x, y] = true;
+
+            int recuo = RecuoParaGrafico();
+            if (hriPosicao == 1 || hriPosicao == 3)
+                TextoHri(legenda, largura, recuo);
+            AdicionarImagem(imagem, recuo);
+            if (hriPosicao == 2 || hriPosicao == 3)
+                TextoHri(legenda, largura, recuo);
+            return nome;
+        }
+
+        void DesenharQr(byte[] dados, int modulo, int nivel)
+        {
+            bool[,] matriz = dados.Length == 0 ? null : QrCode.Gerar(dados, nivel);
+            if (matriz == null)
+            {
+                Aviso("[QR code: " + Resumir(Texto(dados), 60) + "]");
+                return;
+            }
+            int n = matriz.GetLength(0);
+            bool[,] imagem = new bool[n * modulo, n * modulo];
+            for (int x = 0; x < n * modulo; x++)
+                for (int y = 0; y < n * modulo; y++)
+                    imagem[x, y] = matriz[x / modulo, y / modulo];
+            AdicionarImagem(imagem, RecuoParaGrafico());
+        }
+
+        void ImagemRaster(int bytesLinha, int linhas, int m)
+        {
+            int escalaX = (m & 1) != 0 ? 2 : 1;
+            int escalaY = (m & 2) != 0 ? 2 : 1;
+            int largura = bytesLinha * 8;
+            if (largura <= 0 || linhas <= 0 || (long)largura * linhas > 4000000)
+            {
+                Pular((long)bytesLinha * linhas);
+                Aviso("[imagem " + largura + " x " + linhas + " pontos]");
+                return;
+            }
+            bool[,] imagem = new bool[largura * escalaX, linhas * escalaY];
+            for (int y = 0; y < linhas; y++)
+                for (int bx = 0; bx < bytesLinha; bx++)
+                {
+                    int i = p + y * bytesLinha + bx;
+                    int b = i < d.Length ? d[i] : 0;
+                    for (int bit = 0; bit < 8; bit++)
+                        if ((b & (0x80 >> bit)) != 0)
+                            Preencher(imagem, (bx * 8 + bit) * escalaX, y * escalaY, escalaX, escalaY);
+                }
+            Pular((long)bytesLinha * linhas);
+            AdicionarImagem(imagem, RecuoParaGrafico());
+        }
+
+        void ImagemEmColunas(int m, int colunas)
+        {
+            int bytesColuna = m == 32 || m == 33 ? 3 : 1;
+            int escalaX = m == 0 || m == 32 ? 2 : 1;
+            int escalaY = bytesColuna == 1 ? 3 : 1;
+            if (colunas <= 0)
+                return;
+            bool[,] imagem = new bool[colunas * escalaX, bytesColuna * 8 * escalaY];
+            for (int c = 0; c < colunas; c++)
+                for (int k = 0; k < bytesColuna; k++)
+                {
+                    int i = p + c * bytesColuna + k;
+                    int b = i < d.Length ? d[i] : 0;
+                    for (int bit = 0; bit < 8; bit++)
+                        if ((b & (0x80 >> bit)) != 0)
+                            Preencher(imagem, c * escalaX, (k * 8 + bit) * escalaY, escalaX, escalaY);
+                }
+            Pular((long)colunas * bytesColuna);
+            AdicionarImagem(imagem, RecuoParaGrafico());
+            engolirAvanco = true;
+        }
+
+        static void Preencher(bool[,] imagem, int x, int y, int w, int h)
+        {
+            for (int i = 0; i < w; i++)
+                for (int j = 0; j < h; j++)
+                    if (x + i < imagem.GetLength(0) && y + j < imagem.GetLength(1))
+                        imagem[x + i, y + j] = true;
+        }
+
+        int RecuoParaGrafico()
+        {
+            if (atual.Vazia)
+                return 0;
+            foreach (Trecho t in atual.Trechos)
+                if (t.Texto.ToString().Trim().Length > 0)
+                {
+                    NovaLinha();
+                    return 0;
+                }
+            int recuo = alinhamento == 0 ? atual.Pontos : 0;
+            atual = new Linha();
+            atual.Alinhamento = alinhamento;
+            return recuo;
+        }
+
+        void AdicionarImagem(bool[,] imagem, int recuo)
+        {
+            FecharLinhaAtual();
+            Linha l = new Linha();
+            l.Tipo = TipoLinha.Imagem;
+            l.Imagem = imagem;
+            l.Alinhamento = alinhamento;
+            l.Recuo = recuo;
+            Linhas.Add(l);
+        }
+
+        void TextoHri(string texto, int largura, int recuo)
+        {
+            if (string.IsNullOrEmpty(texto))
+                return;
+            FecharLinhaAtual();
+            Estilo salvo = estilo;
+            estilo = new Estilo();
+            estilo.FonteB = hriFonteB;
+            foreach (char c in texto)
+                AdicionarNaLinha(c);
+            atual.LarguraReferencia = largura;
+            atual.Recuo = recuo;
+            NovaLinha();
+            estilo = salvo;
+        }
+
+        void AvancarLinha()
+        {
+            if (engolirAvanco && atual.Vazia)
+            {
+                engolirAvanco = false;
+                return;
+            }
+            engolirAvanco = false;
+            NovaLinha();
         }
 
         void NovaLinha()

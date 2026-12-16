@@ -65,6 +65,7 @@ namespace VisualizadorEscPos
         {
             if (l.Tipo == TipoLinha.Corte) return AlturaCorte;
             if (l.Tipo == TipoLinha.Aviso) return AlturaAviso;
+            if (l.Tipo == TipoLinha.Imagem) return l.Imagem.GetLength(1);
             if (l.Vazia) return AlturaLinhaVazia;
             return l.AlturaPontos + EspacoLinha;
         }
@@ -142,6 +143,8 @@ namespace VisualizadorEscPos
                     DesenharCorte(g, x0, y, l.Aviso);
                 else if (l.Tipo == TipoLinha.Aviso)
                     DesenharAviso(g, esquerda, y, areaUtil, l);
+                else if (l.Tipo == TipoLinha.Imagem)
+                    DesenharImagem(g, esquerda, y, areaUtil, l);
                 else if (!l.Vazia)
                     DesenharTexto(g, esquerda, y, areaUtil, l);
                 y += altura;
@@ -170,7 +173,12 @@ namespace VisualizadorEscPos
         {
             int alturaLinha = l.AlturaPontos;
             float x = esquerda;
-            if (l.Alinhamento == 1)
+            if (l.LarguraReferencia > 0)
+            {
+                x += PosicaoBloco(l.LarguraReferencia, areaUtil, l.Alinhamento, l.Recuo);
+                x += Math.Max(0, (l.LarguraReferencia - l.Pontos) / 2f);
+            }
+            else if (l.Alinhamento == 1)
                 x += Math.Max(0, (areaUtil - l.Pontos) / 2f);
             else if (l.Alinhamento == 2)
                 x += Math.Max(0, areaUtil - l.Pontos);
@@ -212,6 +220,43 @@ namespace VisualizadorEscPos
                         g.DrawLine(caneta, x - w * texto.Length, topo + h - 1, x, topo + h - 1);
                 }
             }
+        }
+
+        static float PosicaoBloco(int largura, int areaUtil, int alinhamento, int recuo)
+        {
+            if (alinhamento == 1)
+                return Math.Max(0, (areaUtil - largura) / 2f);
+            if (alinhamento == 2)
+                return Math.Max(0, areaUtil - largura);
+            return Math.Min(recuo, Math.Max(0, areaUtil - largura));
+        }
+
+        void DesenharImagem(Graphics g, float esquerda, float y, int areaUtil, Linha l)
+        {
+            Bitmap b = l.Cache as Bitmap;
+            if (b == null)
+            {
+                int w = l.Imagem.GetLength(0), h = l.Imagem.GetLength(1);
+                b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                System.Drawing.Imaging.BitmapData dados = b.LockBits(new Rectangle(0, 0, w, h),
+                    System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                int[] pixels = new int[w * h];
+                int preto = Color.FromArgb(255, 20, 20, 20).ToArgb();
+                for (int yy = 0; yy < h; yy++)
+                    for (int xx = 0; xx < w; xx++)
+                        pixels[yy * w + xx] = l.Imagem[xx, yy] ? preto : 0;
+                System.Runtime.InteropServices.Marshal.Copy(pixels, 0, dados.Scan0, pixels.Length);
+                b.UnlockBits(dados);
+                l.Cache = b;
+            }
+            float x = esquerda + PosicaoBloco(b.Width, areaUtil, l.Alinhamento, l.Recuo);
+            InterpolationMode modo = g.InterpolationMode;
+            PixelOffsetMode deslocamento = g.PixelOffsetMode;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.DrawImage(b, new RectangleF(x, y, b.Width, b.Height));
+            g.InterpolationMode = modo;
+            g.PixelOffsetMode = deslocamento;
         }
 
         void DesenharCorte(Graphics g, float x0, float y, string texto)

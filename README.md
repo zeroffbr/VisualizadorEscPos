@@ -40,7 +40,15 @@ Pelo PowerShell ou cmd. No Git Bash o `/png` é convertido em caminho; use `//pn
 
 ## O que é simulado
 
-Negrito, altura e largura dupla, sublinhado, itálico, condensado, impressão invertida, fonte B, alinhamento, páginas de código (437, 850, 860, 863, 865, 858, 866, 1252), avanço de linhas e corte. Imagens, código de barras, QR code, bipe e gaveta aparecem como um aviso no lugar. Os comandos de cada modelo seguem os do ACBr (`ACBrEscPosEpson`, `ACBrEscBematech`, `ACBrEscElgin`, `ACBrEscDaruma`).
+Negrito, altura e largura dupla, sublinhado, itálico, condensado, impressão invertida, fonte B, alinhamento, páginas de código (437, 850, 860, 863, 865, 858, 866, 1252), avanço de linhas e corte.
+
+Desenhados de verdade, legíveis por leitor de código de barras:
+
+- **Códigos de barras**: CODE128, EAN-13, EAN-8, UPC-A e ITF, com o número embaixo ou em cima conforme `GS H`, e a largura e altura de `GS w` e `GS h`.
+- **QR code**: nos comandos da Epson (`GS ( k`), da Bematech (`GS k Q`), da Elgin (`GS k 11`) e da Daruma (`ESC 0x81`), respeitando o tamanho do módulo e o nível de correção.
+- **Imagens**: raster (`GS v 0`) e em colunas (`ESC *`), como o logotipo enviado pelo ACBr.
+
+CODE39, CODE93, CODABAR e UPC-E, o logotipo gravado na memória da impressora, o bipe e a gaveta aparecem como um aviso no lugar. Os comandos de cada modelo seguem os do ACBr (`ACBrEscPosEpson`, `ACBrEscBematech`, `ACBrEscElgin`, `ACBrEscDaruma`).
 
 ## Compilar
 

@@ -116,6 +116,13 @@ namespace VisualizadorEscPos
             cabecalho.Controls.Add(campoPorta);
             cabecalho.Controls.Add(checkRede);
             cabecalho.Controls.Add(botaoLigar);
+            campoNome.BringToFront();
+            campoPorta.BringToFront();
+            cabecalho.Layout += delegate
+            {
+                rotuloNome.Left = campoNome.Left - rotuloNome.Width - 4;
+                rotuloPorta.Left = campoPorta.Left - rotuloPorta.Width - 4;
+            };
 
             Panel barraDica = new Panel();
             barraDica.Dock = DockStyle.Top;

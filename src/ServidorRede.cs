@@ -12,6 +12,8 @@ namespace VisualizadorEscPos
         public DateTime Hora;
         public string Origem;
         public byte[] Dados;
+        public string Repasse = "";
+        public string FalhaRepasse;
     }
 
     class ServidorRede

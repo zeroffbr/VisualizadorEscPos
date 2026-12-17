@@ -42,6 +42,19 @@ Exemplo com as quatro impressoras do Lógica:
 - Fechar uma aba desliga aquela impressora e esquece a configuração dela.
 - Quem usava a versão com uma aba só não perde a porta: ela passa a ser a da primeira aba.
 
+### Repassar para a impressora de verdade
+
+Na faixa de cada aba Rede, **Repassar para** manda cada impressão recebida também para uma impressora física. A prévia aparece na tela como sempre e os mesmos bytes vão para a impressora, então dá para conferir a tela e o papel juntos.
+
+- **Não repassar** (padrão): só mostra na tela.
+- **Uma impressora do Windows**: a lista traz as impressoras instaladas e é atualizada ao abrir. Os bytes vão crus (RAW) pelo spooler, como o ACBr faz com uma impressora instalada.
+- **Impressora de rede (IP:porta)**: digite o endereço ao lado, por exemplo `192.168.0.50:9100`. Sem porta, usa a 9100.
+- A coluna **Repasse** da lista mostra *enviando...*, *enviada*, *falhou* ou *não enviada*. Quando falha, a linha fica vermelha e o motivo aparece ao parar o mouse em cima, na barra de status e na faixa da aba.
+- O envio não trava a tela, e as impressões de uma aba saem na ordem em que chegaram.
+- Clique com o botão direito numa impressão e escolha **Repassar de novo** para mandar outra vez.
+- A aba não deixa repassar para a própria porta, nem para outra aba que acabe voltando para ela, porque a impressão ficaria rodando sem parar. Uma impressora do Windows cuja porta aponte para o próprio visualizador não tem como ser detectada; não use essa combinação.
+- O destino de cada aba fica guardado no `config.ini` e volta igual ao reabrir. Se a impressora escolhida não estiver mais instalada, ela aparece como *(não encontrada)*.
+
 ## Linha de comando
 
 ```

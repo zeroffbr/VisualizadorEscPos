@@ -29,6 +29,13 @@ namespace VisualizadorEscPos
         readonly Button botaoLigar = new Button();
         readonly Label rotuloDica = new Label();
         readonly Button botaoCopiar = new Button();
+        readonly Panel barraDica = new Panel();
+        readonly Label rotuloRepassar = new Label();
+        readonly ComboBox comboRepassar = new ComboBox();
+        readonly TextBox campoEndereco = new TextBox();
+        readonly Label rotuloRepasse = new Label();
+        readonly Repassador repassador = new Repassador();
+        bool preenchendoRepasse;
         readonly ListView lista = new ListView();
         readonly Splitter divisor = new Splitter();
         readonly ToolTip dicas = new ToolTip();
@@ -91,6 +98,8 @@ namespace VisualizadorEscPos
             {
                 Config.Gravar(Chave("porta"), (int)campoPorta.Value);
                 AtualizarCabecalho();
+                if (!carregando)
+                    RevalidarRepasses();
             };
 
             checkRede.Text = "Aceitar de outros computadores";
@@ -124,7 +133,6 @@ namespace VisualizadorEscPos
                 rotuloPorta.Left = campoPorta.Left - rotuloPorta.Width - 4;
             };
 
-            Panel barraDica = new Panel();
             barraDica.Dock = DockStyle.Top;
             barraDica.Height = 40;
             barraDica.BackColor = Tema.AcentoClaro;
@@ -145,16 +153,50 @@ namespace VisualizadorEscPos
                 try { Clipboard.SetText(PortaAcbr); DefinirSituacao("Copiado: " + PortaAcbr); }
                 catch (Exception) { }
             };
+
+            rotuloRepassar.Text = "Repassar para";
+            rotuloRepassar.AutoSize = true;
+            rotuloRepassar.ForeColor = Tema.Acento;
+            comboRepassar.DropDownStyle = ComboBoxStyle.DropDownList;
+            comboRepassar.Width = 230;
+            comboRepassar.DropDown += delegate { PreencherRepasse(); };
+            comboRepassar.SelectedIndexChanged += delegate { RepasseMudou(true); };
+            dicas.SetToolTip(comboRepassar, "Manda cada impressão recebida também para uma impressora de verdade, para conferir a tela e o papel juntos");
+            campoEndereco.Width = 150;
+            campoEndereco.MaxLength = 100;
+            campoEndereco.BorderStyle = BorderStyle.FixedSingle;
+            campoEndereco.TextChanged += delegate { RepasseMudou(false); };
+            dicas.SetToolTip(campoEndereco, "IP:porta da impressora de rede, por exemplo 192.168.0.50:9100 (sem porta, usa 9100)");
+            rotuloRepasse.AutoSize = false;
+            rotuloRepasse.AutoEllipsis = true;
+            rotuloRepasse.TextAlign = ContentAlignment.MiddleLeft;
+            rotuloRepasse.Height = 20;
+
             barraDica.Layout += delegate
             {
-                rotuloDica.Location = new Point(16, (barraDica.Height - rotuloDica.Height) / 2);
-                botaoCopiar.Location = new Point(rotuloDica.Right + 12, (barraDica.Height - botaoCopiar.Height) / 2);
+                int meio = barraDica.Height / 2;
+                rotuloDica.Location = new Point(16, meio - rotuloDica.Height / 2);
+                botaoCopiar.Location = new Point(rotuloDica.Right + 12, meio - botaoCopiar.Height / 2);
+                int direita = barraDica.Width - 16;
+                if (campoEndereco.Visible)
+                {
+                    campoEndereco.Location = new Point(direita - campoEndereco.Width, meio - campoEndereco.Height / 2);
+                    direita = campoEndereco.Left - 6;
+                }
+                comboRepassar.Location = new Point(direita - comboRepassar.Width, meio - comboRepassar.Height / 2);
+                rotuloRepassar.Location = new Point(comboRepassar.Left - rotuloRepassar.Width - 6, meio - rotuloRepassar.Height / 2);
+                int inicio = botaoCopiar.Right + 20;
+                rotuloRepasse.SetBounds(inicio, meio - rotuloRepasse.Height / 2, Math.Max(0, rotuloRepassar.Left - 16 - inicio), rotuloRepasse.Height);
             };
             barraDica.Controls.Add(rotuloDica);
             barraDica.Controls.Add(botaoCopiar);
+            barraDica.Controls.Add(rotuloRepasse);
+            barraDica.Controls.Add(rotuloRepassar);
+            barraDica.Controls.Add(comboRepassar);
+            barraDica.Controls.Add(campoEndereco);
 
             lista.Dock = DockStyle.Left;
-            lista.Width = 270;
+            lista.Width = 346;
             lista.View = View.Details;
             lista.FullRowSelect = true;
             lista.HideSelection = false;
@@ -164,11 +206,14 @@ namespace VisualizadorEscPos
             lista.Columns.Add("Hora", 74);
             lista.Columns.Add("Bytes", 64, HorizontalAlignment.Right);
             lista.Columns.Add("Origem", 84);
+            lista.Columns.Add("Repasse", 76);
+            lista.ShowItemToolTips = true;
             lista.SelectedIndexChanged += delegate { Carregar(); };
 
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Renderer = new RenderizadorModerno();
             menu.Items.Add("Salvar como .prn...", null, delegate { SalvarTrabalho(); });
+            menu.Items.Add("Repassar de novo", null, delegate { RepassarSelecionado(); });
             menu.Items.Add("Apagar", null, delegate { ApagarSelecionado(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Limpar histórico", null, delegate { LimparTudo(); });
@@ -202,7 +247,13 @@ namespace VisualizadorEscPos
             Config.Gravar(Chave("nome"), campoNome.Text.Trim());
             Config.Gravar(Chave("porta"), (int)campoPorta.Value);
             Config.Gravar(Chave("aceitarRede"), checkRede.Checked);
+            string repassar = Config.Texto(Chave("repassar"), "");
+            if (repassar.StartsWith("tcp:"))
+                campoEndereco.Text = repassar.Substring(4);
+            Destino guardado = Destino.Ler(repassar);
+            PreencherRepasse(guardado != null && guardado.Impressora ? guardado.Nome : null, repassar.StartsWith("tcp:"));
             carregando = false;
+            RepasseMudou(false);
 
             AtualizarCabecalho();
         }
@@ -294,7 +345,7 @@ namespace VisualizadorEscPos
 
         public void Esquecer()
         {
-            foreach (string nome in new string[] { "nome", "porta", "aceitarRede", "ligada", "colunas", "modelo" })
+            foreach (string nome in new string[] { "nome", "porta", "aceitarRede", "ligada", "colunas", "modelo", "repassar" })
                 Config.Remover(Chave(nome));
         }
 
@@ -383,6 +434,7 @@ namespace VisualizadorEscPos
             item.SubItems.Add(t.Hora.ToString("HH:mm:ss"));
             item.SubItems.Add(t.Dados.Length.ToString());
             item.SubItems.Add(t.Origem);
+            item.SubItems.Add("");
             item.Tag = t;
             lista.Items.Insert(0, item);
             while (trabalhos.Count > MaximoTrabalhos)
@@ -398,6 +450,7 @@ namespace VisualizadorEscPos
             Novidade = true;
             DefinirSituacao("Impressão #" + t.Numero + " recebida de " + t.Origem + " às " + t.Hora.ToString("HH:mm:ss")
                 + "  —  " + t.Dados.Length + " bytes  —  " + trabalhos.Count + " no histórico");
+            Repassar(t, false);
         }
 
         Trabalho Selecionado
@@ -415,7 +468,234 @@ namespace VisualizadorEscPos
             }
             int comandos = Visao.Exibir(t.Dados, Colunas, Modelo, Zoom);
             DefinirSituacao("Impressão #" + t.Numero + " de " + t.Origem + " às " + t.Hora.ToString("HH:mm:ss")
-                + "  —  " + t.Dados.Length + " bytes  —  " + comandos + " comandos");
+                + "  —  " + t.Dados.Length + " bytes  —  " + comandos + " comandos"
+                + (t.FalhaRepasse != null ? "  —  repasse falhou: " + t.FalhaRepasse : ""));
+        }
+
+        class OpcaoRepasse
+        {
+            public string Texto;
+            public string Impressora;
+            public bool Endereco;
+            public override string ToString() { return Texto; }
+        }
+
+        OpcaoRepasse RepasseEscolhido
+        {
+            get { return comboRepassar.SelectedItem as OpcaoRepasse; }
+        }
+
+        void PreencherRepasse()
+        {
+            OpcaoRepasse atual = RepasseEscolhido;
+            PreencherRepasse(atual != null ? atual.Impressora : null, atual != null && atual.Endereco);
+        }
+
+        // Lista as impressoras do Windows de novo (pode ter instalado uma agora) sem perder a escolha.
+        void PreencherRepasse(string impressora, bool endereco)
+        {
+            preenchendoRepasse = true;
+            comboRepassar.BeginUpdate();
+            comboRepassar.Items.Clear();
+            OpcaoRepasse nenhum = new OpcaoRepasse();
+            nenhum.Texto = "Não repassar";
+            comboRepassar.Items.Add(nenhum);
+            OpcaoRepasse rede = new OpcaoRepasse();
+            rede.Texto = "Impressora de rede (IP:porta)";
+            rede.Endereco = true;
+            comboRepassar.Items.Add(rede);
+            OpcaoRepasse escolhida = endereco ? rede : nenhum;
+            foreach (string nome in Repassador.ImpressorasInstaladas())
+            {
+                OpcaoRepasse o = new OpcaoRepasse();
+                o.Texto = nome;
+                o.Impressora = nome;
+                comboRepassar.Items.Add(o);
+                if (impressora != null && string.Equals(nome, impressora, StringComparison.OrdinalIgnoreCase))
+                    escolhida = o;
+            }
+            if (impressora != null && escolhida.Impressora == null)
+            {
+                OpcaoRepasse sumida = new OpcaoRepasse();
+                sumida.Texto = impressora + " (não encontrada)";
+                sumida.Impressora = impressora;
+                comboRepassar.Items.Add(sumida);
+                escolhida = sumida;
+            }
+            comboRepassar.SelectedItem = escolhida;
+            comboRepassar.EndUpdate();
+            preenchendoRepasse = false;
+        }
+
+        void RepasseMudou(bool trocouOpcao)
+        {
+            OpcaoRepasse o = RepasseEscolhido;
+            bool endereco = o != null && o.Endereco;
+            if (campoEndereco.Visible != endereco)
+            {
+                campoEndereco.Visible = endereco;
+                barraDica.PerformLayout();
+            }
+            if (preenchendoRepasse || carregando)
+                return;
+            if (trocouOpcao && endereco)
+                campoEndereco.Focus();
+            string valor = "";
+            if (endereco)
+                valor = "tcp:" + campoEndereco.Text.Trim();
+            else if (o != null && o.Impressora != null)
+                valor = "impressora:" + o.Impressora;
+            Config.Gravar(Chave("repassar"), valor);
+            RevalidarRepasses();
+        }
+
+        // Um destino mudado em uma aba pode criar ou desfazer um laço em outra.
+        static void RevalidarRepasses()
+        {
+            foreach (AbaRede a in abertas)
+                if (!a.carregando)
+                    a.MostrarConfigRepasse();
+        }
+
+        void MostrarConfigRepasse()
+        {
+            string problema;
+            Destino d = DestinoRepasse(out problema);
+            if (problema != null)
+                MostrarRepasse(problema, Tema.Vermelho);
+            else if (d != null && d.Impressora && RepasseEscolhido.Texto != d.Nome)
+                MostrarRepasse("A impressora " + d.Descricao + " não está instalada neste Windows", Tema.Vermelho);
+            else if (d != null)
+                MostrarRepasse("Cada impressão recebida também vai para " + d.Descricao, Tema.TextoSuave);
+            else
+                MostrarRepasse("", Tema.TextoSuave);
+        }
+
+        void MostrarRepasse(string texto, Color cor)
+        {
+            rotuloRepasse.Text = texto;
+            rotuloRepasse.ForeColor = cor;
+            dicas.SetToolTip(rotuloRepasse, texto);
+        }
+
+        // null sem problema quando é "Não repassar".
+        Destino DestinoRepasse(out string problema)
+        {
+            Destino d = DestinoEscolhido(out problema);
+            if (d == null)
+                return null;
+            problema = Laco(d);
+            return problema == null ? d : null;
+        }
+
+        Destino DestinoEscolhido(out string problema)
+        {
+            problema = null;
+            OpcaoRepasse o = RepasseEscolhido;
+            if (o == null)
+                return null;
+            if (o.Impressora != null)
+                return Destino.DaImpressora(o.Impressora);
+            if (!o.Endereco)
+                return null;
+            Destino d = Destino.DoEndereco(campoEndereco.Text);
+            if (d == null)
+            {
+                problema = campoEndereco.Text.Trim().Length == 0
+                    ? "Digite o IP:porta da impressora"
+                    : "Endereço inválido. Use IP:porta, por exemplo 192.168.0.50:9100";
+            }
+            return d;
+        }
+
+        static AbaRede NaPorta(int porta)
+        {
+            foreach (AbaRede a in abertas)
+                if ((a.servidor.Ativo ? a.servidor.Porta : (int)a.campoPorta.Value) == porta)
+                    return a;
+            return null;
+        }
+
+        // Impede mandar para a própria porta, direto ou passando por outras abas, o que repetiria a impressão sem parar.
+        string Laco(Destino d)
+        {
+            List<string> caminho = new List<string>();
+            Destino atual = d;
+            for (int passo = 0; passo <= abertas.Count && atual != null && atual.Local; passo++)
+            {
+                AbaRede alvo = NaPorta(atual.Porta);
+                if (alvo == null)
+                    return null;
+                if (alvo == this)
+                    return caminho.Count == 0
+                        ? "Esse endereço é a porta desta própria aba: a impressão voltaria para ela sem parar"
+                        : "O repasse volta para esta aba passando por " + string.Join(", ", caminho.ToArray()) + ": a impressão ficaria rodando sem parar";
+                caminho.Add(alvo.Nome);
+                string ignorado;
+                atual = alvo.DestinoEscolhido(out ignorado);
+            }
+            return null;
+        }
+
+        void Repassar(Trabalho t, bool deNovo)
+        {
+            string problema;
+            Destino d = DestinoRepasse(out problema);
+            if (d == null && problema == null)
+            {
+                if (deNovo)
+                    DefinirSituacao("Escolha em Repassar para onde mandar a impressão");
+                return;
+            }
+            if (problema != null)
+            {
+                MarcarRepasse(t, "não enviada", problema);
+                MostrarRepasse("Impressão #" + t.Numero + " não repassada: " + problema, Tema.Vermelho);
+                DefinirSituacao("Impressão #" + t.Numero + " não repassada: " + problema);
+                return;
+            }
+            MarcarRepasse(t, "enviando...", null);
+            string nomeTrabalho = "Visualizador ESC/POS - " + Nome + " #" + t.Numero;
+            repassador.Enviar(d, t.Dados, nomeTrabalho, delegate(string falha)
+            {
+                NaTela(delegate { RepasseTerminou(t, d, falha); });
+            });
+        }
+
+        void RepasseTerminou(Trabalho t, Destino d, string falha)
+        {
+            string hora = DateTime.Now.ToString("HH:mm:ss");
+            if (falha == null)
+            {
+                MarcarRepasse(t, "enviada", null);
+                MostrarRepasse("Impressão #" + t.Numero + " repassada para " + d.Descricao + " às " + hora, Tema.Verde);
+                return;
+            }
+            MarcarRepasse(t, "falhou", falha);
+            MostrarRepasse("Impressão #" + t.Numero + " não foi para " + d.Descricao + ": " + falha, Tema.Vermelho);
+            DefinirSituacao("Impressão #" + t.Numero + " não foi repassada para " + d.Descricao + ": " + falha);
+        }
+
+        void MarcarRepasse(Trabalho t, string estado, string falha)
+        {
+            t.Repasse = estado;
+            t.FalhaRepasse = falha;
+            foreach (ListViewItem item in lista.Items)
+            {
+                if (item.Tag != t)
+                    continue;
+                item.SubItems[4].Text = estado;
+                item.ForeColor = falha != null ? Tema.Vermelho : lista.ForeColor;
+                item.ToolTipText = falha != null ? "Repasse: " + falha : "";
+                break;
+            }
+        }
+
+        void RepassarSelecionado()
+        {
+            Trabalho t = Selecionado;
+            if (t != null)
+                Repassar(t, true);
         }
 
         void SalvarTrabalho()

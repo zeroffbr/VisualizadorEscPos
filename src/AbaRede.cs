@@ -54,7 +54,7 @@ namespace VisualizadorEscPos
             };
 
             rotuloEstado.AutoSize = false;
-            rotuloEstado.SetBounds(32, 8, 250, 36);
+            rotuloEstado.SetBounds(32, 8, 230, 36);
             rotuloEstado.TextAlign = ContentAlignment.MiddleLeft;
             rotuloEstado.Font = Tema.FonteForte;
             rotuloEstado.ForeColor = Tema.Texto;
@@ -62,10 +62,10 @@ namespace VisualizadorEscPos
             rotuloNome.Text = "Nome";
             rotuloNome.AutoSize = true;
             rotuloNome.ForeColor = Tema.TextoSuave;
-            rotuloNome.Location = new Point(290, 17);
+            rotuloNome.Location = new Point(270, 17);
 
-            campoNome.Width = 120;
-            campoNome.Location = new Point(330, 14);
+            campoNome.Width = 160;
+            campoNome.Location = new Point(310, 14);
             campoNome.BorderStyle = BorderStyle.FixedSingle;
             campoNome.MaxLength = 40;
             campoNome.Text = Config.Texto(Chave("nome"), NomePadrao(id));
@@ -79,13 +79,13 @@ namespace VisualizadorEscPos
             rotuloPorta.Text = "Porta";
             rotuloPorta.AutoSize = true;
             rotuloPorta.ForeColor = Tema.TextoSuave;
-            rotuloPorta.Location = new Point(464, 17);
+            rotuloPorta.Location = new Point(484, 17);
 
             campoPorta.Minimum = 1;
             campoPorta.Maximum = 65535;
             campoPorta.Value = Math.Max(1, Math.Min(65535, Config.Inteiro(Chave("porta"), PortaLivre())));
             campoPorta.Width = 70;
-            campoPorta.Location = new Point(504, 14);
+            campoPorta.Location = new Point(524, 14);
             campoPorta.BorderStyle = BorderStyle.FixedSingle;
             campoPorta.ValueChanged += delegate
             {
@@ -96,7 +96,7 @@ namespace VisualizadorEscPos
             checkRede.Text = "Aceitar de outros computadores";
             checkRede.AutoSize = true;
             checkRede.ForeColor = Tema.Texto;
-            checkRede.Location = new Point(588, 16);
+            checkRede.Location = new Point(608, 16);
             checkRede.Checked = Config.Logico(Chave("aceitarRede"), false);
             checkRede.CheckedChanged += delegate { Config.Gravar(Chave("aceitarRede"), checkRede.Checked); };
             dicas.SetToolTip(checkRede, "Desmarcado, só aceita impressões deste computador (127.0.0.1). Marcado, o Windows pode pedir liberação no firewall.");
@@ -105,7 +105,7 @@ namespace VisualizadorEscPos
             botaoLigar.FlatAppearance.BorderSize = 0;
             botaoLigar.Font = Tema.FonteForte;
             botaoLigar.Size = new Size(96, 30);
-            botaoLigar.Location = new Point(814, 11);
+            botaoLigar.Location = new Point(834, 11);
             botaoLigar.Cursor = Cursors.Hand;
             botaoLigar.Click += delegate { if (servidor.Ativo) Desligar(); else Ligar(); };
 

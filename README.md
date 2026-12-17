@@ -13,7 +13,16 @@ Mostra na tela como uma impressora térmica imprimiria um arquivo com comandos E
 - **Colunas**: largura do papel em caracteres da fonte normal (48 para 80 mm, 32 para 58 mm).
 - **Zoom** fica no canto da barra de status; também funciona com Ctrl + roda do mouse, Ctrl + / Ctrl − e Ctrl+0.
 - O ícone de disquete grava a prévia em PNG.
-- **Comandos** (canto direito da barra): cada comando com a posição no arquivo, os bytes e o significado.
+- **Comandos** (canto direito da barra): abre ao lado da prévia a lista de cada comando, com a posição no arquivo, o significado e os bytes. **Impressão** volta a mostrar só a prévia. Arraste a divisória para mudar a largura da lista; ela fica guardada.
+
+### Ligar o comando à linha do cupom
+
+Com a lista de **Comandos** aberta, a prévia e a lista ficam ligadas. Serve para descobrir de onde vem um negrito, um alinhamento ou um espaço errado.
+
+- **Clique numa linha da prévia**: a linha fica marcada em azul e a lista rola até os comandos que a geraram, todos selecionados. São os bytes desde o fim da linha anterior até o avanço que fechou esta (texto, `LF`, `ESC d` e o que estiver no meio), mais os comandos de formatação que ainda valem para ela, mesmo que tenham vindo lá em cima: o que ligou o negrito, a altura ou largura dupla, o sublinhado, o condensado, o itálico, a impressão invertida e o alinhamento centralizado ou à direita.
+- **Clique num comando da lista**: a prévia marca e mostra todas as linhas que ele afeta. Um `ESC E 1` marca todas as linhas que saíram em negrito por causa dele; um texto marca as linhas onde ele foi impresso (mais de uma se quebrou); um código de barras ou QR code marca a imagem e o número embaixo. Com Ctrl ou Shift dá para escolher vários comandos de uma vez.
+- Clicar fora do papel limpa a marcação. A marcação não sai no PNG.
+- Funciona igual nas abas de arquivo e nas abas Rede.
 
 ## Impressora de rede
 

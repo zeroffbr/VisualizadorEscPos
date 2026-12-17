@@ -51,7 +51,7 @@ namespace VisualizadorEscPos
             Botao(botaoAcompanhar, '\uE895', "Recarrega quando o arquivo for regravado por uma nova impressão");
             Botao(botaoRede, '\uE968', "Nova impressora de rede: recebe as impressões por TCP, sem precisar de arquivo. Abra uma aba para cada porta (9100, 9101...)");
             Botao(botaoImpressao, '\uE749', "Ver a prévia da impressão");
-            Botao(botaoComandos, '\uE8FD', "Ver cada comando com a posição, os bytes e o significado");
+            Botao(botaoComandos, '\uE8FD', "Ver ao lado da prévia cada comando com a posição, os bytes e o significado. Clique numa linha do cupom para ver os comandos dela, ou num comando para ver as linhas");
 
             botaoAbrir.Click += delegate { EscolherArquivo(); };
             botaoRede.Click += delegate { AbrirRede(); };

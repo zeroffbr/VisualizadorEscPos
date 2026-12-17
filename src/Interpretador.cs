@@ -33,6 +33,7 @@ namespace VisualizadorEscPos
     {
         public StringBuilder Texto = new StringBuilder();
         public Estilo Estilo;
+        public int[] Origens;
     }
 
     enum TipoLinha { Texto, Corte, Aviso, Imagem }
@@ -48,8 +49,27 @@ namespace VisualizadorEscPos
         public int Recuo;
         public int LarguraReferencia;
         public object Cache;
+        public int Primeiro = -1;
+        public int Ultimo = -1;
+        public int OrigemAlinhamento = -1;
 
         public bool Vazia { get { return Trechos.Count == 0; } }
+
+        public List<int> Origem()
+        {
+            List<int> r = new List<int>();
+            for (int i = Primeiro; i <= Ultimo && i >= 0; i++)
+                r.Add(i);
+            if (OrigemAlinhamento >= 0 && !r.Contains(OrigemAlinhamento))
+                r.Add(OrigemAlinhamento);
+            foreach (Trecho t in Trechos)
+                if (t.Origens != null)
+                    foreach (int o in t.Origens)
+                        if (!r.Contains(o))
+                            r.Add(o);
+            r.Sort();
+            return r;
+        }
 
         public int AlturaPontos
         {
@@ -97,6 +117,11 @@ namespace VisualizadorEscPos
         byte[] bytesQr;
         bool engolirAvanco;
         int inicioTexto;
+        int emCurso;
+        int ultimoGuardado = -1;
+        int origemAlinhamento = -1;
+        bool hri;
+        int oNegrito = -1, oSublinhado = -1, oInvertido = -1, oFonteB = -1, oItalico = -1, oLargura = -1, oAltura = -1;
 
         public readonly List<Linha> Linhas = new List<Linha>();
         public readonly List<Comando> Comandos = new List<Comando>();
@@ -121,24 +146,89 @@ namespace VisualizadorEscPos
             {
                 int ini = p;
                 byte b = d[p++];
-                if (b == 0x1B) Esc(ini);
-                else if (b == 0x1D) Gs(ini);
-                else if (b == 0x1C) Fs(ini);
-                else if (b == 0x10) Dle(ini);
-                else if (b == 0x0A) { AvancarLinha(); Registrar(ini, "LF  avança uma linha"); }
-                else if (b == 0x0D) Registrar(ini, "CR  retorno de carro (ignorado)");
-                else if (b == 0x09) { Registrar(ini, "HT  tabulação"); Tabular(); }
-                else if (b == 0x0C) { NovaLinha(); Registrar(ini, "FF  fim de página"); }
-                else if (b == 0x0F) { estilo.FonteB = true; Registrar(ini, "SI  condensado ligado"); }
-                else if (b == 0x12) { estilo.FonteB = false; Registrar(ini, "DC2  condensado desligado"); }
-                else if (b == 0x14 && modelo == Modelo.Daruma) { estilo.FonteB = false; Registrar(ini, "DC4  fonte A (normal)"); }
-                else if (b < 0x20) Registrar(ini, "Controle 0x" + b.ToString("X2") + " (ignorado)");
+                emCurso = Comandos.Count + (textoPendente.Length > 0 ? 1 : 0);
+                if (b < 0x20)
+                {
+                    Estilo antes = estilo.Copia();
+                    Controle(ini, b);
+                    MarcarOrigens(antes);
+                }
                 else if (utf8 && b >= 0x80) Caractere(ini, LerUtf8(b));
                 else Caractere(ini, tabela[b]);
             }
             FecharTexto();
             if (!atual.Vazia)
-                Linhas.Add(atual);
+                Guardar(atual);
+        }
+
+        void Controle(int ini, byte b)
+        {
+            if (b == 0x1B) Esc(ini);
+            else if (b == 0x1D) Gs(ini);
+            else if (b == 0x1C) Fs(ini);
+            else if (b == 0x10) Dle(ini);
+            else if (b == 0x0A) { AvancarLinha(); Registrar(ini, "LF  avança uma linha"); }
+            else if (b == 0x0D) Registrar(ini, "CR  retorno de carro (ignorado)");
+            else if (b == 0x09) { Registrar(ini, "HT  tabulação"); Tabular(); }
+            else if (b == 0x0C) { Avancar(); Registrar(ini, "FF  fim de página"); }
+            else if (b == 0x0F) { estilo.FonteB = true; Registrar(ini, "SI  condensado ligado"); }
+            else if (b == 0x12) { estilo.FonteB = false; Registrar(ini, "DC2  condensado desligado"); }
+            else if (b == 0x14 && modelo == Modelo.Daruma) { estilo.FonteB = false; Registrar(ini, "DC4  fonte A (normal)"); }
+            else Registrar(ini, "Controle 0x" + b.ToString("X2") + " (ignorado)");
+        }
+
+        void MarcarOrigens(Estilo antes)
+        {
+            if (estilo.Negrito != antes.Negrito) oNegrito = emCurso;
+            if (estilo.Sublinhado != antes.Sublinhado) oSublinhado = emCurso;
+            if (estilo.Invertido != antes.Invertido) oInvertido = emCurso;
+            if (estilo.FonteB != antes.FonteB) oFonteB = emCurso;
+            if (estilo.Italico != antes.Italico) oItalico = emCurso;
+            if (estilo.Largura != antes.Largura) oLargura = emCurso;
+            if (estilo.Altura != antes.Altura) oAltura = emCurso;
+        }
+
+        int[] OrigensDoEstilo()
+        {
+            if (hri)
+                return null;
+            List<int> r = new List<int>();
+            Origem(r, estilo.Negrito, oNegrito);
+            Origem(r, estilo.Sublinhado, oSublinhado);
+            Origem(r, estilo.Invertido, oInvertido);
+            Origem(r, estilo.FonteB, oFonteB);
+            Origem(r, estilo.Italico, oItalico);
+            Origem(r, estilo.Largura != 1, oLargura);
+            Origem(r, estilo.Altura != 1, oAltura);
+            return r.Count == 0 ? null : r.ToArray();
+        }
+
+        static void Origem(List<int> r, bool ativo, int comando)
+        {
+            if (ativo && comando >= 0 && !r.Contains(comando))
+                r.Add(comando);
+        }
+
+        void Tocar(Linha l)
+        {
+            if (l.Primeiro < 0)
+                l.Primeiro = emCurso;
+            l.Ultimo = Math.Max(l.Ultimo, emCurso);
+        }
+
+        void Alinhar(Linha l)
+        {
+            l.Alinhamento = alinhamento;
+            l.OrigemAlinhamento = alinhamento != 0 ? origemAlinhamento : -1;
+        }
+
+        void Guardar(Linha l)
+        {
+            if (l.Primeiro < 0)
+                Tocar(l);
+            l.Primeiro = Math.Max(0, Math.Min(l.Primeiro, ultimoGuardado + 1));
+            ultimoGuardado = Math.Max(ultimoGuardado, l.Ultimo);
+            Linhas.Add(l);
         }
 
         int A()
@@ -213,7 +303,8 @@ namespace VisualizadorEscPos
                 case 'a':
                     n = A() % 48;
                     alinhamento = n > 2 ? 0 : n;
-                    if (atual.Vazia) atual.Alinhamento = alinhamento;
+                    origemAlinhamento = emCurso;
+                    if (atual.Vazia) Alinhar(atual);
                     Registrar(ini, "ESC a " + n + "  alinhamento: " + (alinhamento == 1 ? "centro" : alinhamento == 2 ? "direita" : "esquerda"));
                     break;
                 case 't':
@@ -235,12 +326,12 @@ namespace VisualizadorEscPos
                     break;
                 case 'd':
                     n = A();
-                    for (int i = 0; i < n; i++) NovaLinha();
+                    for (int i = 0; i < n; i++) Avancar();
                     Registrar(ini, "ESC d " + n + "  avança " + n + " linha(s)");
                     break;
                 case 'J':
                     n = A();
-                    NovaLinha();
+                    Avancar();
                     Registrar(ini, "ESC J " + n + "  avança " + n + " pontos");
                     break;
                 case 'e':
@@ -444,7 +535,8 @@ namespace VisualizadorEscPos
                 case (byte)'j':
                     n = A() % 48;
                     alinhamento = n > 2 ? 0 : n;
-                    if (atual.Vazia) atual.Alinhamento = alinhamento;
+                    origemAlinhamento = emCurso;
+                    if (atual.Vazia) Alinhar(atual);
                     Registrar(ini, "ESC j " + n + "  alinhamento: " + (alinhamento == 1 ? "centro" : alinhamento == 2 ? "direita" : "esquerda"));
                     return true;
                 case (byte)'m':
@@ -814,6 +906,7 @@ namespace VisualizadorEscPos
         {
             if (textoPendente.Length == 0)
                 inicioTexto = ini;
+            emCurso = Comandos.Count;
             textoPendente.Append(c);
             AdicionarNaLinha(c);
         }
@@ -824,16 +917,31 @@ namespace VisualizadorEscPos
             if (!atual.Vazia && atual.Pontos + w > larguraPapel)
                 NovaLinha();
             if (atual.Vazia)
-                atual.Alinhamento = alinhamento;
+                Alinhar(atual);
+            Tocar(atual);
+            int[] origens = OrigensDoEstilo();
             Trecho ultimo = atual.Trechos.Count > 0 ? atual.Trechos[atual.Trechos.Count - 1] : null;
-            if (ultimo == null || !ultimo.Estilo.Igual(estilo))
+            if (ultimo == null || !ultimo.Estilo.Igual(estilo) || !MesmasOrigens(ultimo.Origens, origens))
             {
                 ultimo = new Trecho();
                 ultimo.Estilo = estilo.Copia();
+                ultimo.Origens = origens;
                 atual.Trechos.Add(ultimo);
             }
             ultimo.Texto.Append(c);
             atual.Pontos += w;
+        }
+
+        static bool MesmasOrigens(int[] a, int[] b)
+        {
+            if (a == null || b == null)
+                return a == b;
+            if (a.Length != b.Length)
+                return false;
+            for (int i = 0; i < a.Length; i++)
+                if (a[i] != b[i])
+                    return false;
+            return true;
         }
 
         void Tabular()
@@ -1022,7 +1130,7 @@ namespace VisualizadorEscPos
                 }
             int recuo = alinhamento == 0 ? atual.Pontos : 0;
             atual = new Linha();
-            atual.Alinhamento = alinhamento;
+            Alinhar(atual);
             return recuo;
         }
 
@@ -1032,9 +1140,9 @@ namespace VisualizadorEscPos
             Linha l = new Linha();
             l.Tipo = TipoLinha.Imagem;
             l.Imagem = imagem;
-            l.Alinhamento = alinhamento;
+            Alinhar(l);
             l.Recuo = recuo;
-            Linhas.Add(l);
+            Guardar(l);
         }
 
         void TextoHri(string texto, int largura, int recuo)
@@ -1045,8 +1153,10 @@ namespace VisualizadorEscPos
             Estilo salvo = estilo;
             estilo = new Estilo();
             estilo.FonteB = hriFonteB;
+            hri = true;
             foreach (char c in texto)
                 AdicionarNaLinha(c);
+            hri = false;
             atual.LarguraReferencia = largura;
             atual.Recuo = recuo;
             NovaLinha();
@@ -1061,14 +1171,20 @@ namespace VisualizadorEscPos
                 return;
             }
             engolirAvanco = false;
+            Avancar();
+        }
+
+        void Avancar()
+        {
+            Tocar(atual);
             NovaLinha();
         }
 
         void NovaLinha()
         {
-            Linhas.Add(atual);
+            Guardar(atual);
             atual = new Linha();
-            atual.Alinhamento = alinhamento;
+            Alinhar(atual);
         }
 
         void FecharLinhaAtual()
@@ -1083,7 +1199,7 @@ namespace VisualizadorEscPos
             Linha l = new Linha();
             l.Tipo = TipoLinha.Corte;
             l.Aviso = parcial ? "corte parcial" : "corte total";
-            Linhas.Add(l);
+            Guardar(l);
         }
 
         void Aviso(string texto)
@@ -1092,8 +1208,8 @@ namespace VisualizadorEscPos
             Linha l = new Linha();
             l.Tipo = TipoLinha.Aviso;
             l.Aviso = texto;
-            l.Alinhamento = alinhamento;
-            Linhas.Add(l);
+            Alinhar(l);
+            Guardar(l);
         }
 
         void FecharTexto()

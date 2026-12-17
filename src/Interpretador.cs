@@ -46,6 +46,7 @@ namespace VisualizadorEscPos
         public string Aviso;
         public int Pontos;
         public bool[,] Imagem;
+        public string Descricao;
         public int Recuo;
         public int LarguraReferencia;
         public object Cache;
@@ -1041,7 +1042,7 @@ namespace VisualizadorEscPos
             int recuo = RecuoParaGrafico();
             if (hriPosicao == 1 || hriPosicao == 3)
                 TextoHri(legenda, largura, recuo);
-            AdicionarImagem(imagem, recuo);
+            AdicionarImagem(imagem, recuo, "[código de barras " + nome + ": " + Texto(dados).Trim() + "]");
             if (hriPosicao == 2 || hriPosicao == 3)
                 TextoHri(legenda, largura, recuo);
             return nome;
@@ -1060,7 +1061,7 @@ namespace VisualizadorEscPos
             for (int x = 0; x < n * modulo; x++)
                 for (int y = 0; y < n * modulo; y++)
                     imagem[x, y] = matriz[x / modulo, y / modulo];
-            AdicionarImagem(imagem, RecuoParaGrafico());
+            AdicionarImagem(imagem, RecuoParaGrafico(), "[QR code: " + Texto(dados).Trim() + "]");
         }
 
         void ImagemRaster(int bytesLinha, int linhas, int m)
@@ -1085,7 +1086,7 @@ namespace VisualizadorEscPos
                             Preencher(imagem, (bx * 8 + bit) * escalaX, y * escalaY, escalaX, escalaY);
                 }
             Pular((long)bytesLinha * linhas);
-            AdicionarImagem(imagem, RecuoParaGrafico());
+            AdicionarImagem(imagem, RecuoParaGrafico(), "[imagem " + largura + " x " + linhas + " pontos]");
         }
 
         void ImagemEmColunas(int m, int colunas)
@@ -1106,7 +1107,7 @@ namespace VisualizadorEscPos
                             Preencher(imagem, c * escalaX, (k * 8 + bit) * escalaY, escalaX, escalaY);
                 }
             Pular((long)colunas * bytesColuna);
-            AdicionarImagem(imagem, RecuoParaGrafico());
+            AdicionarImagem(imagem, RecuoParaGrafico(), "[imagem " + imagem.GetLength(0) + " x " + imagem.GetLength(1) + " pontos]");
             engolirAvanco = true;
         }
 
@@ -1134,12 +1135,13 @@ namespace VisualizadorEscPos
             return recuo;
         }
 
-        void AdicionarImagem(bool[,] imagem, int recuo)
+        void AdicionarImagem(bool[,] imagem, int recuo, string descricao)
         {
             FecharLinhaAtual();
             Linha l = new Linha();
             l.Tipo = TipoLinha.Imagem;
             l.Imagem = imagem;
+            l.Descricao = descricao;
             Alinhar(l);
             l.Recuo = recuo;
             Guardar(l);

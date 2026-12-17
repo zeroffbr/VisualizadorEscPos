@@ -10,7 +10,7 @@ namespace VisualizadorEscPos
         readonly ToolStrip barra = new ToolStrip();
         readonly ToolStripButton botaoAbrir = new ToolStripButton("Abrir");
         readonly ToolStripButton botaoRecarregar = new ToolStripButton("Recarregar");
-        readonly ToolStripButton botaoImagem = new ToolStripButton("Salvar imagem");
+        readonly ToolStripButton botaoImagem = new ToolStripButton("Salvar");
         readonly ToolStripButton botaoAcompanhar = new ToolStripButton("Atualizar sozinho");
         readonly ToolStripButton botaoRede = new ToolStripButton("Rede");
         readonly ToolStripDropDownButton botaoAvisos = new ToolStripDropDownButton("Avisos");
@@ -45,7 +45,7 @@ namespace VisualizadorEscPos
 
             Botao(botaoAbrir, '\uE8E5', "Abrir arquivos de impressão (Ctrl+O)");
             Botao(botaoRecarregar, '\uE72C', "Ler o arquivo de novo (F5)");
-            Botao(botaoImagem, '\uE74E', "Salvar a prévia como imagem PNG");
+            Botao(botaoImagem, '\uE74E', "Salvar a prévia em PNG, PDF ou texto");
             SoIcone(botaoRecarregar);
             SoIcone(botaoImagem);
             Botao(botaoAcompanhar, '\uE895', "Recarrega quando o arquivo for regravado por uma nova impressão");
@@ -493,25 +493,48 @@ namespace VisualizadorEscPos
                 return;
             using (SaveFileDialog dialogo = new SaveFileDialog())
             {
-                dialogo.Title = "Salvar a impressão como imagem";
-                dialogo.Filter = "Imagem PNG (*.png)|*.png";
-                dialogo.FileName = aba.NomeImagem;
+                dialogo.Title = "Salvar a impressão";
+                dialogo.Filter = "Imagem PNG (*.png)|*.png|Documento PDF (*.pdf)|*.pdf|Texto (*.txt)|*.txt";
+                FormatoSaida ultimo;
+                if (!Enum.TryParse(Config.Texto("formatoSalvar", ""), out ultimo))
+                    ultimo = FormatoSaida.Png;
+                dialogo.FilterIndex = (int)ultimo + 1;
+                dialogo.FileName = aba.NomeSugerido;
                 if (aba.PastaInicial != null)
                     dialogo.InitialDirectory = aba.PastaInicial;
-                if (dialogo.ShowDialog(this) == DialogResult.OK)
-                    aba.GravarImagem(dialogo.FileName);
+                if (dialogo.ShowDialog(this) != DialogResult.OK)
+                    return;
+                FormatoSaida formato = Exportacao.FormatoPelaExtensao(dialogo.FileName)
+                    ?? (FormatoSaida)Math.Max(0, Math.Min(2, dialogo.FilterIndex - 1));
+                Config.Gravar("formatoSalvar", formato);
+                try
+                {
+                    aba.Gravar(dialogo.FileName, formato);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Não foi possível salvar " + dialogo.FileName + ".\n\n" + ex.Message,
+                        "Visualizador ESC/POS", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
             }
         }
 
-        public static int ExportarImagem(string arquivo, string destino, int colunas, Modelo modelo)
+        public static int Exportar(string arquivo, string destino, FormatoSaida formato, int colunas, Modelo modelo)
         {
-            using (FormPrincipal form = new FormPrincipal(null))
+            try
             {
-                form.comboColunas.SelectedItem = colunas.ToString();
-                form.comboModelo.SelectedIndex = (int)modelo;
-                form.botaoAcompanhar.Checked = false;
-                form.Abrir(arquivo);
-                return form.Ativa.GravarImagem(destino) ? 0 : 1;
+                using (FormPrincipal form = new FormPrincipal(null))
+                {
+                    form.comboColunas.SelectedItem = colunas.ToString();
+                    form.comboModelo.SelectedIndex = (int)modelo;
+                    form.botaoAcompanhar.Checked = false;
+                    form.Abrir(arquivo);
+                    return form.Ativa != null && form.Ativa.Gravar(destino, formato) ? 0 : 1;
+                }
+            }
+            catch (Exception)
+            {
+                return 1;
             }
         }
     }

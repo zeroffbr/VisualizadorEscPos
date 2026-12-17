@@ -56,6 +56,8 @@ namespace VisualizadorEscPos
         }
 
         public int QuantidadeLinhas { get { return linhas == null ? 0 : linhas.Count; } }
+        public List<Linha> Linhas { get { return linhas; } }
+        public int Colunas { get { return colunas; } }
 
         public void Destacar(ICollection<int> indices)
         {
@@ -104,7 +106,7 @@ namespace VisualizadorEscPos
             set { zoom = value; Invalidate(); }
         }
 
-        int LarguraPapel { get { return colunas * 12 + Margem * 2; } }
+        public int LarguraPapel { get { return colunas * 12 + Margem * 2; } }
 
         int AlturaPapel
         {
@@ -141,7 +143,7 @@ namespace VisualizadorEscPos
             g.Clear(BackColor);
 
             if (linhas != null)
-                Desenhar(g, Width, true);
+                Desenhar(g, zoom, EsquerdaPapel(Width), Topo, true, true);
         }
 
         public Bitmap GerarImagem()
@@ -153,12 +155,65 @@ namespace VisualizadorEscPos
             using (Graphics g = Graphics.FromImage(imagem))
             {
                 g.Clear(BackColor);
-                Desenhar(g, tamanho.Width, false);
+                Desenhar(g, zoom, EsquerdaPapel(tamanho.Width), Topo, false, true);
             }
             return imagem;
         }
 
-        void Desenhar(Graphics g, int larguraArea, bool comDestaque)
+        // Divide o cupom em páginas para o PDF. Devolve os limites de cada página,
+        // medidos a partir da primeira linha: quebra depois de cada corte e sempre
+        // no começo de uma linha, sem passar de alturaMaxima pontos por página.
+        public List<int> Paginas(int alturaMaxima)
+        {
+            List<int> limites = new List<int>();
+            limites.Add(0);
+            if (linhas == null)
+                return limites;
+            int inicio = 0;
+            int ultimoCorte = -1;
+            for (int i = 0; i < linhas.Count; i++)
+            {
+                Linha l = linhas[i];
+                bool conteudo = l.Tipo != TipoLinha.Texto || !l.Vazia;
+                if (conteudo && l.Tipo != TipoLinha.Corte && ultimoCorte >= 0 && topos[ultimoCorte + 1] > inicio)
+                {
+                    inicio = topos[ultimoCorte + 1];
+                    limites.Add(inicio);
+                }
+                int topo = topos[i];
+                if (topo > inicio && topo + AlturaDe(l) - inicio > alturaMaxima)
+                {
+                    inicio = topo;
+                    limites.Add(inicio);
+                }
+                if (l.Tipo == TipoLinha.Corte)
+                    ultimoCorte = i;
+                else if (conteudo)
+                    ultimoCorte = -1;
+            }
+            limites.Add(alturaLinhas);
+            return limites;
+        }
+
+        // Desenha só o papel, sem destaque, das linhas entre inicio e fim
+        // (medidos como em Paginas), com a margem do papel em cima e embaixo.
+        public Bitmap GerarFaixa(int inicio, int fim, float escala)
+        {
+            int largura = (int)Math.Ceiling(LarguraPapel * escala);
+            int altura = (int)Math.Ceiling((fim - inicio + Margem * 2) * escala);
+            if (linhas == null || largura <= 0 || altura <= 0)
+                return null;
+            Bitmap imagem = new Bitmap(largura, altura, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            using (Graphics g = Graphics.FromImage(imagem))
+            {
+                g.Clear(Color.White);
+                g.SetClip(new RectangleF(0, Margem * escala, largura, (fim - inicio) * escala));
+                Desenhar(g, escala, 0, -inicio, false, false);
+            }
+            return imagem;
+        }
+
+        void Desenhar(Graphics g, float escala, float x0, float topoPapel, bool comDestaque, bool comPapel)
         {
             if (avanco <= 0)
             {
@@ -168,24 +223,26 @@ namespace VisualizadorEscPos
 
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.SmoothingMode = SmoothingMode.None;
-            g.ScaleTransform(zoom, zoom);
+            g.ScaleTransform(escala, escala);
 
-            float x0 = EsquerdaPapel(larguraArea);
-            float y = Topo;
+            float y = topoPapel;
             int alturaPapel = AlturaPapel;
 
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (GraphicsPath papel = ContornoPapel(x0, y, LarguraPapel, alturaPapel))
+            if (comPapel)
             {
-                for (int i = 6; i >= 1; i--)
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath papel = ContornoPapel(x0, y, LarguraPapel, alturaPapel))
                 {
-                    using (GraphicsPath sombra = ContornoPapel(x0 - i + 1, y + 2, LarguraPapel + 2 * i - 2, alturaPapel + i))
-                    using (SolidBrush pincel = new SolidBrush(Color.FromArgb(7, 15, 23, 42)))
-                        g.FillPath(pincel, sombra);
+                    for (int i = 6; i >= 1; i--)
+                    {
+                        using (GraphicsPath sombra = ContornoPapel(x0 - i + 1, y + 2, LarguraPapel + 2 * i - 2, alturaPapel + i))
+                        using (SolidBrush pincel = new SolidBrush(Color.FromArgb(7, 15, 23, 42)))
+                            g.FillPath(pincel, sombra);
+                    }
+                    g.FillPath(Brushes.White, papel);
                 }
-                g.FillPath(Brushes.White, papel);
+                g.SmoothingMode = SmoothingMode.None;
             }
-            g.SmoothingMode = SmoothingMode.None;
 
             y += Margem;
             float esquerda = x0 + Margem;
@@ -294,7 +351,7 @@ namespace VisualizadorEscPos
             }
         }
 
-        static float PosicaoBloco(int largura, int areaUtil, int alinhamento, int recuo)
+        public static float PosicaoBloco(int largura, int areaUtil, int alinhamento, int recuo)
         {
             if (alinhamento == 1)
                 return Math.Max(0, (areaUtil - largura) / 2f);

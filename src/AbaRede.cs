@@ -274,7 +274,7 @@ namespace VisualizadorEscPos
         public override string Titulo { get { return Nome; } }
         public override string Dica { get { return Nome + ": recebe impressões pela rede (TCP) na porta " + campoPorta.Value; } }
         public override char Glifo { get { return ''; } }
-        public override string NomeImagem { get { return NomeArquivo(Nome) + ".png"; } }
+        public override string NomeSugerido { get { return NomeArquivo(Nome); } }
 
         string PortaAcbr { get { return "TCP:127.0.0.1:" + campoPorta.Value; } }
 

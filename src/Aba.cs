@@ -26,7 +26,7 @@ namespace VisualizadorEscPos
         public virtual bool Acompanhar { get { return true; } set { } }
         public virtual bool PermiteAcompanhar { get { return false; } }
         public virtual string PastaInicial { get { return null; } }
-        public virtual string NomeImagem { get { return "impressao.png"; } }
+        public virtual string NomeSugerido { get { return "impressao"; } }
 
         public event EventHandler SituacaoMudou;
         public event EventHandler TituloMudou;
@@ -78,8 +78,22 @@ namespace VisualizadorEscPos
             Visao.AplicarZoom(novoZoom);
         }
 
-        public bool GravarImagem(string destino)
+        public bool Gravar(string destino, FormatoSaida formato)
         {
+            if (formato == FormatoSaida.Pdf)
+            {
+                if (!Visao.GravarPdf(destino, Titulo))
+                    return false;
+                DefinirSituacao("PDF salvo em " + destino);
+                return true;
+            }
+            if (formato == FormatoSaida.Texto)
+            {
+                if (!Visao.GravarTexto(destino))
+                    return false;
+                DefinirSituacao("Texto salvo em " + destino);
+                return true;
+            }
             using (Bitmap imagem = Visao.GerarImagem())
             {
                 if (imagem == null)

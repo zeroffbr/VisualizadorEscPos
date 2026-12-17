@@ -333,6 +333,22 @@ namespace VisualizadorEscPos
             return painel.GerarImagem();
         }
 
+        public bool GravarPdf(string destino, string titulo)
+        {
+            if (painel.Linhas == null)
+                return false;
+            Exportacao.GravarPdf(destino, titulo, painel);
+            return true;
+        }
+
+        public bool GravarTexto(string destino)
+        {
+            if (painel.Linhas == null)
+                return false;
+            Exportacao.GravarTexto(destino, painel.Linhas, painel.Colunas);
+            return true;
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)

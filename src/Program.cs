@@ -10,15 +10,32 @@ namespace VisualizadorEscPos
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if (args.Length >= 3 && string.Equals(args[1], "/png", StringComparison.OrdinalIgnoreCase))
+            FormatoSaida formato;
+            if (args.Length >= 3 && LerFormato(args[1], out formato))
             {
                 int colunas = 48;
                 if (args.Length >= 4) int.TryParse(args[3], out colunas);
                 Modelo modelo = args.Length >= 5 ? LerModelo(args[4]) : Modelo.Epson;
-                Environment.ExitCode = FormPrincipal.ExportarImagem(args[0], args[2], colunas, modelo);
+                Environment.ExitCode = FormPrincipal.Exportar(args[0], args[2], formato, colunas, modelo);
                 return;
             }
             Application.Run(new FormPrincipal(args));
+        }
+
+        static bool LerFormato(string texto, out FormatoSaida formato)
+        {
+            if (!texto.StartsWith("/", StringComparison.Ordinal))
+            {
+                formato = FormatoSaida.Png;
+                return false;
+            }
+            switch (texto.TrimStart('/').ToLowerInvariant())
+            {
+                case "png": formato = FormatoSaida.Png; return true;
+                case "pdf": formato = FormatoSaida.Pdf; return true;
+                case "txt": formato = FormatoSaida.Texto; return true;
+                default: formato = FormatoSaida.Png; return false;
+            }
         }
 
         static Modelo LerModelo(string texto)

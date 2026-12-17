@@ -42,7 +42,7 @@ namespace VisualizadorEscPos
         public override char Glifo { get { return ''; } }
         public override bool PermiteAcompanhar { get { return true; } }
         public override string PastaInicial { get { return Path.GetDirectoryName(Caminho); } }
-        public override string NomeImagem { get { return Path.GetFileNameWithoutExtension(Caminho) + ".png"; } }
+        public override string NomeSugerido { get { return Path.GetFileNameWithoutExtension(Caminho); } }
 
         public override bool Acompanhar
         {

@@ -12,7 +12,7 @@ Mostra na tela como uma impressora térmica imprimiria um arquivo com comandos E
 - **F5** recarrega na hora. Modelo, colunas, zoom e *Atualizar sozinho* valem para a aba aberta.
 - **Colunas**: largura do papel em caracteres da fonte normal (48 para 80 mm, 32 para 58 mm).
 - **Zoom** fica no canto da barra de status; também funciona com Ctrl + roda do mouse, Ctrl + / Ctrl − e Ctrl+0.
-- O ícone de disquete grava a prévia em PNG.
+- O ícone de disquete grava a prévia em PNG, PDF ou texto. Veja [Salvar a prévia](#salvar-a-prévia).
 - **Comandos** (canto direito da barra): abre ao lado da prévia a lista de cada comando, com a posição no arquivo, o significado e os bytes. **Impressão** volta a mostrar só a prévia. Arraste a divisória para mudar a largura da lista; ela fica guardada.
 
 ### Ligar o comando à linha do cupom
@@ -21,8 +21,16 @@ Com a lista de **Comandos** aberta, a prévia e a lista ficam ligadas. Serve par
 
 - **Clique numa linha da prévia**: a linha fica marcada em azul e a lista rola até os comandos que a geraram, todos selecionados. São os bytes desde o fim da linha anterior até o avanço que fechou esta (texto, `LF`, `ESC d` e o que estiver no meio), mais os comandos de formatação que ainda valem para ela, mesmo que tenham vindo lá em cima: o que ligou o negrito, a altura ou largura dupla, o sublinhado, o condensado, o itálico, a impressão invertida e o alinhamento centralizado ou à direita.
 - **Clique num comando da lista**: a prévia marca e mostra todas as linhas que ele afeta. Um `ESC E 1` marca todas as linhas que saíram em negrito por causa dele; um texto marca as linhas onde ele foi impresso (mais de uma se quebrou); um código de barras ou QR code marca a imagem e o número embaixo. Com Ctrl ou Shift dá para escolher vários comandos de uma vez.
-- Clicar fora do papel limpa a marcação. A marcação não sai no PNG.
+- Clicar fora do papel limpa a marcação. A marcação não sai no PNG nem no PDF.
 - Funciona igual nas abas de arquivo e nas abas Rede.
+
+### Salvar a prévia
+
+O ícone de disquete salva a impressão da aba aberta. No campo **Tipo** do Windows escolha o formato; o programa lembra o último usado.
+
+- **PNG**: a imagem da prévia como aparece na tela, no zoom atual.
+- **PDF**: o cupom com a mesma aparência da prévia (negrito, tamanhos, códigos de barras, QR code e imagens), no papel branco, com uns 76 mm de largura para 48 colunas. Cada cupom vira uma página da altura dele: a página quebra depois de cada corte, então uma aba Rede com várias impressões gera uma página por via. Um cupom muito comprido (mais de uns 75 cm) continua na página seguinte. O PDF guarda a imagem do cupom, então o texto não dá para selecionar nem pesquisar; para isso use o texto.
+- **Texto** (`.txt`): as linhas como saem no papel, em UTF-8, com o alinhamento feito com espaços. Negrito, sublinhado e tamanhos não aparecem. Códigos de barras, QR codes e imagens viram uma marcação no lugar, com o conteúdo: `[código de barras EAN-13: 7891234567895]`, `[QR code: https://...]`, `[imagem 384 x 120 pontos]`. O corte aparece como `----- corte total -----`.
 
 ## Impressora de rede
 
@@ -78,9 +86,11 @@ Quando uma aba Rede recebe impressão com o visualizador minimizado ou atrás de
 
 ```
 VisualizadorEscPos.exe arquivo.prn /png saida.png [colunas] [epson|bematech|elgin|daruma]
+VisualizadorEscPos.exe arquivo.prn /pdf saida.pdf [colunas] [epson|bematech|elgin|daruma]
+VisualizadorEscPos.exe arquivo.prn /txt saida.txt [colunas] [epson|bematech|elgin|daruma]
 ```
 
-Pelo PowerShell ou cmd. No Git Bash o `/png` é convertido em caminho; use `//png`.
+Pelo PowerShell ou cmd. No Git Bash o `/png` é convertido em caminho; use `//png`, `//pdf` ou `//txt`. O programa termina com código 0 quando gravou o arquivo e 1 quando não conseguiu.
 
 ## O que é simulado
 

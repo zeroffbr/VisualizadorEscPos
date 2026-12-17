@@ -385,7 +385,10 @@ namespace VisualizadorEscPos
         {
             base.OnFormClosing(e);
             if (!e.Cancel)
+            {
                 GravarRedes();
+                Historico.Esperar(3000);
+            }
         }
 
         void Preparar(Aba aba)

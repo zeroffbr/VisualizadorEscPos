@@ -14,6 +14,7 @@ namespace VisualizadorEscPos
         public byte[] Dados;
         public string Repasse = "";
         public string FalhaRepasse;
+        public string Arquivo;  // nome no histórico em disco, sem extensão
     }
 
     class ServidorRede
@@ -31,6 +32,19 @@ namespace VisualizadorEscPos
         public bool Ativo { get { return ativo; } }
         public int Porta { get; private set; }
         public bool AceitaRede { get; private set; }
+
+        // A numeração continua depois da última impressão guardada no histórico.
+        public void ContinuarDe(int ultimo)
+        {
+            int atual;
+            do
+            {
+                atual = numero;
+                if (atual >= ultimo)
+                    return;
+            }
+            while (Interlocked.CompareExchange(ref numero, ultimo, atual) != atual);
+        }
 
         public void Iniciar(int porta, bool aceitarRede)
         {

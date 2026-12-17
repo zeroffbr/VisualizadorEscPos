@@ -56,8 +56,23 @@ Exemplo com as quatro impressoras do Lógica:
 - **Aceitar de outros computadores** recebe impressões vindas de outra máquina da rede. O Windows pode pedir liberação no firewall.
 - Clique com o botão direito numa impressão para salvá-la como `.prn` ou apagá-la, ou para limpar o histórico. A tecla Delete também apaga.
 - O programa lembra as abas de rede abertas ao ser fechado, na mesma ordem: cada uma volta com o nome, a porta, o modelo, as colunas e a opção de aceitar outros computadores, ligada se estava ligada. Isso fica guardado em `%APPDATA%\VisualizadorEscPos\config.ini`.
-- Fechar uma aba desliga aquela impressora e esquece a configuração dela.
+- Fechar uma aba desliga aquela impressora e esquece a configuração e o histórico dela.
 - Quem usava a versão com uma aba só não perde a porta: ela passa a ser a da primeira aba.
+
+### Histórico em disco
+
+As impressões recebidas pela rede não somem mais ao fechar o programa. Ao reabrir, cada aba volta com a sua lista, a mais nova em cima e já selecionada, e a numeração continua de onde parou.
+
+- Cada impressão fica em `%APPDATA%\VisualizadorEscPos\historico\redeN`, uma pasta por aba (`rede1`, `rede2`...). São dois arquivos por impressão: os bytes crus, num `.prn` que abre direto no visualizador, e um `.ini` com a hora, a origem e o estado do repasse.
+- A gravação roda em segundo plano, então não atrasa a tela nem o recebimento. Ao fechar, o programa espera até 3 s para terminar de gravar o que estiver na fila.
+- **Apagar** e **Limpar histórico** também apagam do disco.
+- Um repasse que ainda estava em andamento quando o programa fechou volta como *interrompida*.
+- Clique com o botão direito na lista e abra **Histórico em disco** para escolher, para todas as abas Rede:
+  - **Guardar as impressões no disco**: ligado por padrão. Desligar apaga o que já estava guardado no disco (a lista de agora continua até fechar). Ligar de novo grava a lista atual.
+  - **Manter as últimas 100, 300 ou 1000** impressões por aba (300 por padrão). Vale também para a lista na tela.
+  - **Apagar depois de 7, 30 ou 90 dias**, ou **Não apagar pelo tempo** (30 dias por padrão).
+  - **Abrir a pasta do histórico** da aba no Explorer.
+- As escolhas ficam no `config.ini` (`historico.guardar`, `historico.maximo` e `historico.dias`). Editando à mão dá para pôr outro número, de 1 a 10000 impressões e de 0 (sem limite) a 3650 dias.
 
 ### Repassar para a impressora de verdade
 

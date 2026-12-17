@@ -9,7 +9,6 @@ namespace VisualizadorEscPos
 {
     class AbaRede : Aba
     {
-        const int MaximoTrabalhos = 300;
         const int PortaInicial = 9100;
         static readonly int[] ColunasValidas = { 48, 42, 40, 32 };
         static readonly List<AbaRede> abertas = new List<AbaRede>();
@@ -18,6 +17,8 @@ namespace VisualizadorEscPos
         readonly bool formatoGuardado;
         bool carregando = true;
         readonly ServidorRede servidor = new ServidorRede();
+        readonly Historico historico;
+        int limpezas;
         readonly List<Trabalho> trabalhos = new List<Trabalho>();
         readonly Panel cabecalho = new Panel();
         readonly Label rotuloEstado = new Label();
@@ -47,6 +48,9 @@ namespace VisualizadorEscPos
         {
             this.id = id;
             abertas.Add(this);
+            historico = new Historico(id);
+            historico.Falhou += delegate(string m) { NaTela(delegate { DefinirSituacao("Não foi possível guardar o histórico de " + Nome + ": " + m); }); };
+            servidor.ContinuarDe(historico.MaiorNumero());
 
             cabecalho.Dock = DockStyle.Top;
             cabecalho.Height = 52;
@@ -198,14 +202,14 @@ namespace VisualizadorEscPos
             barraDica.Controls.Add(campoEndereco);
 
             lista.Dock = DockStyle.Left;
-            lista.Width = 346;
+            lista.Width = 362;
             lista.View = View.Details;
             lista.FullRowSelect = true;
             lista.HideSelection = false;
             lista.MultiSelect = false;
             lista.BorderStyle = BorderStyle.None;
             lista.Columns.Add("#", 44);
-            lista.Columns.Add("Hora", 74);
+            lista.Columns.Add("Hora", 90);
             lista.Columns.Add("Bytes", 64, HorizontalAlignment.Right);
             lista.Columns.Add("Origem", 84);
             lista.Columns.Add("Repasse", 76);
@@ -219,6 +223,7 @@ namespace VisualizadorEscPos
             menu.Items.Add("Apagar", null, delegate { ApagarSelecionado(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Limpar histórico", null, delegate { LimparTudo(); });
+            menu.Items.Add(MenuHistorico());
             lista.ContextMenuStrip = menu;
             lista.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Delete) ApagarSelecionado(); };
 
@@ -258,6 +263,7 @@ namespace VisualizadorEscPos
             RepasseMudou(false);
 
             AtualizarCabecalho();
+            CarregarHistorico();
         }
 
         public int Id { get { return id; } }
@@ -347,6 +353,7 @@ namespace VisualizadorEscPos
 
         public void Esquecer()
         {
+            historico.ApagarPasta();
             foreach (string nome in new string[] { "nome", "porta", "aceitarRede", "ligada", "colunas", "modelo", "repassar" })
                 Config.Remover(Chave(nome));
         }
@@ -432,20 +439,10 @@ namespace VisualizadorEscPos
         void Receber(Trabalho t)
         {
             trabalhos.Add(t);
-            ListViewItem item = new ListViewItem(t.Numero.ToString());
-            item.SubItems.Add(t.Hora.ToString("HH:mm:ss"));
-            item.SubItems.Add(t.Dados.Length.ToString());
-            item.SubItems.Add(t.Origem);
-            item.SubItems.Add("");
-            item.Tag = t;
+            ListViewItem item = NovoItem(t);
             lista.Items.Insert(0, item);
-            while (trabalhos.Count > MaximoTrabalhos)
-            {
-                Trabalho velho = trabalhos[0];
-                trabalhos.RemoveAt(0);
-                foreach (ListViewItem i in lista.Items)
-                    if (i.Tag == velho) { lista.Items.Remove(i); break; }
-            }
+            historico.Gravar(t);
+            Podar();
             lista.SelectedItems.Clear();
             item.Selected = true;
             item.Focused = true;
@@ -455,6 +452,182 @@ namespace VisualizadorEscPos
             Repassar(t, false);
             if (ImpressaoRecebida != null)
                 ImpressaoRecebida(this, t);
+        }
+
+        ListViewItem NovoItem(Trabalho t)
+        {
+            ListViewItem item = new ListViewItem(t.Numero.ToString());
+            item.SubItems.Add(t.Hora.Date == DateTime.Today ? t.Hora.ToString("HH:mm:ss") : t.Hora.ToString("dd/MM HH:mm"));
+            item.SubItems.Add(t.Dados.Length.ToString());
+            item.SubItems.Add(t.Origem);
+            item.SubItems.Add(t.Repasse ?? "");
+            item.Tag = t;
+            if (t.FalhaRepasse != null)
+            {
+                item.ForeColor = Tema.Vermelho;
+                item.ToolTipText = "Repasse: " + t.FalhaRepasse;
+            }
+            return item;
+        }
+
+        ListViewItem ItemDe(Trabalho t)
+        {
+            foreach (ListViewItem item in lista.Items)
+                if (item.Tag == t)
+                    return item;
+            return null;
+        }
+
+        // Traz de volta as impressões guardadas da última vez. A leitura roda em segundo plano;
+        // o que chegar pela rede enquanto isso fica em cima, como mais novo.
+        void CarregarHistorico()
+        {
+            if (!Historico.Ligado)
+                return;
+            int limpezasAntes = limpezas;
+            // A aba nasce antes da janela aparecer e pode ainda não ter handle para o BeginInvoke;
+            // o contexto da thread da tela entrega assim que o programa estiver rodando.
+            System.Threading.SynchronizationContext tela = System.Threading.SynchronizationContext.Current;
+            historico.Ler(delegate(List<Trabalho> lidos)
+            {
+                System.Threading.SendOrPostCallback mostrar = delegate
+                {
+                    if (IsDisposed || limpezas != limpezasAntes || lidos.Count == 0)
+                        return;
+                    trabalhos.InsertRange(0, lidos);
+                    lista.BeginUpdate();
+                    for (int i = lidos.Count - 1; i >= 0; i--)
+                        lista.Items.Add(NovoItem(lidos[i]));
+                    lista.EndUpdate();
+                    Podar();
+                    if (lista.SelectedItems.Count == 0 && lista.Items.Count > 0)
+                    {
+                        lista.Items[0].Selected = true;
+                        lista.Items[0].Focused = true;
+                    }
+                };
+                if (tela != null)
+                    tela.Post(mostrar, null);
+                else
+                    NaTela(delegate { mostrar(null); });
+            });
+        }
+
+        // Tira da lista e do disco o que passou do limite de quantidade ou de dias.
+        void Podar()
+        {
+            int maximo = Historico.Maximo;
+            DateTime limite = Historico.Limite;
+            bool saiuSelecionado = false;
+            int mantidos = 0;
+            for (int i = trabalhos.Count - 1; i >= 0; i--)
+            {
+                if (mantidos < maximo && trabalhos[i].Hora >= limite)
+                {
+                    mantidos++;
+                    continue;
+                }
+                Trabalho velho = trabalhos[i];
+                trabalhos.RemoveAt(i);
+                historico.Apagar(velho);
+                ListViewItem item = ItemDe(velho);
+                if (item != null)
+                {
+                    saiuSelecionado |= item.Selected;
+                    lista.Items.Remove(item);
+                }
+            }
+            if (saiuSelecionado && lista.Items.Count > 0)
+                lista.Items[0].Selected = true;
+        }
+
+        ToolStripMenuItem MenuHistorico()
+        {
+            ToolStripMenuItem raiz = new ToolStripMenuItem("Histórico em disco");
+            raiz.ToolTipText = "Vale para todas as abas Rede";
+            ToolStripMenuItem guardar = new ToolStripMenuItem("Guardar as impressões no disco");
+            guardar.Click += delegate { MudarGuardar(!Historico.Ligado); };
+            raiz.DropDownItems.Add(guardar);
+            raiz.DropDownItems.Add(new ToolStripSeparator());
+            List<ToolStripMenuItem> maximos = new List<ToolStripMenuItem>();
+            foreach (int n in Historico.OpcoesMaximo)
+            {
+                int valor = n;
+                ToolStripMenuItem item = new ToolStripMenuItem("Manter as últimas " + n);
+                item.Tag = n;
+                item.Click += delegate { Historico.Maximo = valor; PodarTodas(); };
+                raiz.DropDownItems.Add(item);
+                maximos.Add(item);
+            }
+            raiz.DropDownItems.Add(new ToolStripSeparator());
+            List<ToolStripMenuItem> dias = new List<ToolStripMenuItem>();
+            foreach (int n in Historico.OpcoesDias)
+            {
+                int valor = n;
+                ToolStripMenuItem item = new ToolStripMenuItem(n > 0 ? "Apagar depois de " + n + " dias" : "Não apagar pelo tempo");
+                item.Tag = n;
+                item.Click += delegate { Historico.Dias = valor; PodarTodas(); };
+                raiz.DropDownItems.Add(item);
+                dias.Add(item);
+            }
+            raiz.DropDownItems.Add(new ToolStripSeparator());
+            raiz.DropDownItems.Add("Abrir a pasta do histórico", null, delegate { AbrirPastaHistorico(); });
+            raiz.DropDownOpening += delegate
+            {
+                bool ligado = Historico.Ligado;
+                guardar.Checked = ligado;
+                foreach (ToolStripMenuItem item in maximos)
+                    item.Checked = (int)item.Tag == Historico.Maximo;
+                foreach (ToolStripMenuItem item in dias)
+                    item.Checked = (int)item.Tag == Historico.Dias;
+            };
+            return raiz;
+        }
+
+        void MudarGuardar(bool ligar)
+        {
+            if (ligar == Historico.Ligado)
+                return;
+            if (!ligar)
+            {
+                DialogResult r = MessageBox.Show(this,
+                    "As impressões já guardadas no disco serão apagadas, em todas as abas Rede.\n\n"
+                    + "A lista de agora continua aqui até fechar o programa.",
+                    "Parar de guardar o histórico", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+                if (r != DialogResult.OK)
+                    return;
+            }
+            Historico.Ligado = ligar;
+            foreach (AbaRede a in abertas)
+            {
+                if (ligar)
+                    foreach (Trabalho t in a.trabalhos)
+                        a.historico.Gravar(t);
+                else
+                    a.historico.ApagarPasta();
+            }
+            DefinirSituacao(ligar
+                ? "O histórico das abas Rede volta a ser guardado no disco"
+                : "O histórico das abas Rede não é mais guardado no disco");
+        }
+
+        static void PodarTodas()
+        {
+            foreach (AbaRede a in abertas)
+                a.Podar();
+        }
+
+        void AbrirPastaHistorico()
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(historico.Pasta);
+                System.Diagnostics.Process.Start("explorer.exe", "\"" + historico.Pasta + "\"");
+            }
+            catch (Exception ex)
+            {
+                DefinirSituacao("Não foi possível abrir a pasta " + historico.Pasta + ": " + ex.Message);
+            }
         }
 
         // Seleciona a impressão na lista, se ela ainda estiver no histórico.
@@ -487,7 +660,8 @@ namespace VisualizadorEscPos
                 return;
             }
             int comandos = Visao.Exibir(t.Dados, Colunas, Modelo, Zoom);
-            DefinirSituacao("Impressão #" + t.Numero + " de " + t.Origem + " às " + t.Hora.ToString("HH:mm:ss")
+            string quando = t.Hora.Date == DateTime.Today ? "às " + t.Hora.ToString("HH:mm:ss") : "em " + t.Hora.ToString("dd/MM/yyyy HH:mm:ss");
+            DefinirSituacao("Impressão #" + t.Numero + " de " + t.Origem + " " + quando
                 + "  —  " + t.Dados.Length + " bytes  —  " + comandos + " comandos"
                 + (t.FalhaRepasse != null ? "  —  repasse falhou: " + t.FalhaRepasse : ""));
         }
@@ -700,6 +874,7 @@ namespace VisualizadorEscPos
         {
             t.Repasse = estado;
             t.FalhaRepasse = falha;
+            historico.GravarEstado(t);
             foreach (ListViewItem item in lista.Items)
             {
                 if (item.Tag != t)
@@ -743,6 +918,7 @@ namespace VisualizadorEscPos
             ListViewItem item = lista.SelectedItems[0];
             int indice = item.Index;
             trabalhos.Remove((Trabalho)item.Tag);
+            historico.Apagar((Trabalho)item.Tag);
             lista.Items.Remove(item);
             if (lista.Items.Count > 0)
                 lista.Items[Math.Min(indice, lista.Items.Count - 1)].Selected = true;
@@ -754,6 +930,8 @@ namespace VisualizadorEscPos
         {
             trabalhos.Clear();
             lista.Items.Clear();
+            historico.Limpar();
+            limpezas++;
             Carregar();
             DefinirSituacao("Histórico limpo");
         }

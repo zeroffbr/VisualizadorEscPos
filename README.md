@@ -55,6 +55,16 @@ Na faixa de cada aba Rede, **Repassar para** manda cada impressão recebida tamb
 - A aba não deixa repassar para a própria porta, nem para outra aba que acabe voltando para ela, porque a impressão ficaria rodando sem parar. Uma impressora do Windows cuja porta aponte para o próprio visualizador não tem como ser detectada; não use essa combinação.
 - O destino de cada aba fica guardado no `config.ini` e volta igual ao reabrir. Se a impressora escolhida não estiver mais instalada, ela aparece como *(não encontrada)*.
 
+### Aviso de impressão nova
+
+Quando uma aba Rede recebe impressão com o visualizador minimizado ou atrás de outro programa, o Windows avisa. Com a janela na frente não há aviso, só a bolinha verde na aba.
+
+- Aparece um aviso no canto da tela com o nome da aba que recebeu, o número da impressão, a origem e a hora. Se chegarem várias antes de você voltar, o aviso diz quantas são e qual foi a última.
+- Clique no aviso (ou no ícone do visualizador que aparece ao lado do relógio) para trazer a janela de volta, como estava antes de minimizar, já na aba e na impressão avisada.
+- O botão do visualizador na barra de tarefas pisca até você voltar para ele.
+- O sino na barra de ferramentas liga e desliga cada parte: **Mostrar aviso do Windows**, **Piscar na barra de tarefas** e **Tocar um bipe** (o som de exclamação do Windows, desligado por padrão). As escolhas ficam no `config.ini`.
+- Se o aviso não aparecer, confira se as notificações do Windows estão liberadas e se o *Assistente de foco* (*Não incomodar* no Windows 11) está desligado.
+
 ## Linha de comando
 
 ```

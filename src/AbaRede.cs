@@ -41,6 +41,8 @@ namespace VisualizadorEscPos
         readonly ToolTip dicas = new ToolTip();
         string erro;
 
+        public event Action<AbaRede, Trabalho> ImpressaoRecebida;
+
         public AbaRede(int id)
         {
             this.id = id;
@@ -451,6 +453,24 @@ namespace VisualizadorEscPos
             DefinirSituacao("Impressão #" + t.Numero + " recebida de " + t.Origem + " às " + t.Hora.ToString("HH:mm:ss")
                 + "  —  " + t.Dados.Length + " bytes  —  " + trabalhos.Count + " no histórico");
             Repassar(t, false);
+            if (ImpressaoRecebida != null)
+                ImpressaoRecebida(this, t);
+        }
+
+        // Seleciona a impressão na lista, se ela ainda estiver no histórico.
+        public void MostrarTrabalho(Trabalho t)
+        {
+            foreach (ListViewItem item in lista.Items)
+            {
+                if (item.Tag != t)
+                    continue;
+                lista.SelectedItems.Clear();
+                item.Selected = true;
+                item.Focused = true;
+                item.EnsureVisible();
+                lista.Focus();
+                return;
+            }
         }
 
         Trabalho Selecionado

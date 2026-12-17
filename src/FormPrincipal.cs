@@ -13,6 +13,7 @@ namespace VisualizadorEscPos
         readonly ToolStripButton botaoImagem = new ToolStripButton("Salvar imagem");
         readonly ToolStripButton botaoAcompanhar = new ToolStripButton("Atualizar sozinho");
         readonly ToolStripButton botaoRede = new ToolStripButton("Rede");
+        readonly ToolStripDropDownButton botaoAvisos = new ToolStripDropDownButton("Avisos");
         readonly ToolStripButton botaoImpressao = new ToolStripButton("Impressão");
         readonly ToolStripButton botaoComandos = new ToolStripButton("Comandos");
         readonly ToolStripComboBox comboModelo = new ToolStripComboBox();
@@ -27,6 +28,7 @@ namespace VisualizadorEscPos
         readonly ToolStripStatusLabel rotuloStatus = new ToolStripStatusLabel();
         bool sincronizando;
         readonly bool guardarRedes;
+        readonly Avisos avisos;
 
         public FormPrincipal(string[] arquivosIniciais)
         {
@@ -62,6 +64,14 @@ namespace VisualizadorEscPos
                 if (!sincronizando && Ativa != null)
                     Ativa.Acompanhar = botaoAcompanhar.Checked;
             };
+            avisos = new Avisos(this);
+            avisos.Abrir += delegate(AbaRede aba, Trabalho t)
+            {
+                faixa.Selecionada = aba;
+                aba.MostrarTrabalho(t);
+            };
+            MontarAvisos();
+
             botaoImpressao.Alignment = ToolStripItemAlignment.Right;
             botaoComandos.Alignment = ToolStripItemAlignment.Right;
             botaoImpressao.Checked = true;
@@ -106,6 +116,7 @@ namespace VisualizadorEscPos
             barra.Items.Add(new ToolStripSeparator());
             barra.Items.Add(botaoAcompanhar);
             barra.Items.Add(botaoRede);
+            barra.Items.Add(botaoAvisos);
             barra.Items.Add(new ToolStripSeparator());
             barra.Items.Add(new ToolStripLabel("Modelo"));
             barra.Items.Add(comboModelo);
@@ -163,6 +174,32 @@ namespace VisualizadorEscPos
             botao.Padding = new Padding(6, 3, 6, 3);
             botao.Margin = new Padding(1, 0, 1, 0);
             botao.ToolTipText = dica;
+        }
+
+        void MontarAvisos()
+        {
+            botaoAvisos.Image = Tema.Icone('\uE7ED', Tema.Texto, 16);
+            botaoAvisos.DisplayStyle = botaoAvisos.Image != null ? ToolStripItemDisplayStyle.Image : ToolStripItemDisplayStyle.Text;
+            botaoAvisos.Padding = new Padding(6, 3, 2, 3);
+            botaoAvisos.Margin = new Padding(1, 0, 1, 0);
+            botaoAvisos.ToolTipText = "Avisos de impressão nova nas abas Rede quando o visualizador está minimizado ou atrás de outro programa";
+            botaoAvisos.DropDown.Renderer = new RenderizadorModerno();
+            OpcaoAviso("Mostrar aviso do Windows", "Mostra um aviso no canto da tela dizendo qual aba recebeu. Clique nele para ver a impressão.",
+                avisos.Balao, delegate(bool v) { avisos.Balao = v; });
+            OpcaoAviso("Piscar na barra de tarefas", "Pisca o botão do visualizador na barra de tarefas até você voltar para ele.",
+                avisos.Piscar, delegate(bool v) { avisos.Piscar = v; });
+            OpcaoAviso("Tocar um bipe", "Toca o som de exclamação do Windows a cada impressão recebida.",
+                avisos.Bipe, delegate(bool v) { avisos.Bipe = v; });
+        }
+
+        void OpcaoAviso(string texto, string dica, bool marcado, Action<bool> gravar)
+        {
+            ToolStripMenuItem item = new ToolStripMenuItem(texto);
+            item.ToolTipText = dica;
+            item.CheckOnClick = true;
+            item.Checked = marcado;
+            item.CheckedChanged += delegate { gravar(item.Checked); };
+            botaoAvisos.DropDownItems.Add(item);
         }
 
         static void SoIcone(ToolStripButton botao)
@@ -365,6 +402,8 @@ namespace VisualizadorEscPos
             aba.MostrarComandos = botaoComandos.Checked;
             aba.Visible = false;
             aba.PedirZoom += PassoZoom;
+            if (propria != null)
+                propria.ImpressaoRecebida += avisos.Chegou;
             aba.SituacaoMudou += delegate(object s, EventArgs e)
             {
                 Aba origem = (Aba)s;
@@ -384,6 +423,13 @@ namespace VisualizadorEscPos
             conteudo.Controls.Add(aba);
             aba.BringToFront();
             faixa.Adicionar(aba);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && avisos != null)
+                avisos.Dispose();
+            base.Dispose(disposing);
         }
 
         void Fechar(Aba aba)

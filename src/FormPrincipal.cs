@@ -26,6 +26,7 @@ namespace VisualizadorEscPos
         readonly StatusStrip status = new StatusStrip();
         readonly ToolStripStatusLabel rotuloStatus = new ToolStripStatusLabel();
         bool sincronizando;
+        readonly bool guardarRedes;
 
         public FormPrincipal(string[] arquivosIniciais)
         {
@@ -46,12 +47,12 @@ namespace VisualizadorEscPos
             SoIcone(botaoRecarregar);
             SoIcone(botaoImagem);
             Botao(botaoAcompanhar, '\uE895', "Recarrega quando o arquivo for regravado por uma nova impressão");
-            Botao(botaoRede, '\uE968', "Impressora de rede: recebe as impressões por TCP (porta 9100), sem precisar de arquivo");
+            Botao(botaoRede, '\uE968', "Nova impressora de rede: recebe as impressões por TCP, sem precisar de arquivo. Abra uma aba para cada porta (9100, 9101...)");
             Botao(botaoImpressao, '\uE749', "Ver a prévia da impressão");
             Botao(botaoComandos, '\uE8FD', "Ver cada comando com a posição, os bytes e o significado");
 
             botaoAbrir.Click += delegate { EscolherArquivo(); };
-            botaoRede.Click += delegate { AbrirRede(false); };
+            botaoRede.Click += delegate { AbrirRede(); };
             botaoRecarregar.Click += delegate { if (Ativa != null) Ativa.Carregar(); };
             botaoImagem.Click += delegate { SalvarImagem(); };
             botaoAcompanhar.CheckOnClick = true;
@@ -146,8 +147,9 @@ namespace VisualizadorEscPos
             }
 
             Sincronizar();
-            if (arquivosIniciais != null && Config.Logico("redeLigada", false))
-                AbrirRede(true);
+            guardarRedes = arquivosIniciais != null;
+            if (guardarRedes)
+                RestaurarRedes();
             if (arquivosIniciais != null)
                 foreach (string a in arquivosIniciais)
                     Abrir(a);
@@ -306,28 +308,58 @@ namespace VisualizadorEscPos
             aba.Carregar();
         }
 
-        void AbrirRede(bool ligar)
+        void AbrirRede()
         {
+            Preparar(new AbaRede(AbaRede.ProximoId()));
+            GravarRedes();
+        }
+
+        void RestaurarRedes()
+        {
+            AbaRede.MigrarConfigAntiga();
+            foreach (string parte in Config.Texto("redes", "").Split(','))
+            {
+                int id;
+                if (!int.TryParse(parte.Trim(), out id) || id < 1 || AbaRede.Existe(id))
+                    continue;
+                AbaRede rede = new AbaRede(id);
+                Preparar(rede);
+                if (Config.Logico("rede" + id + ".ligada", false))
+                    rede.Ligar();
+            }
+            GravarRedes();
+        }
+
+        void GravarRedes()
+        {
+            if (!guardarRedes)
+                return;
+            System.Collections.Generic.List<string> ids = new System.Collections.Generic.List<string>();
             foreach (Aba a in faixa.Abas)
             {
-                AbaRede existente = a as AbaRede;
-                if (existente != null)
-                {
-                    faixa.Selecionada = existente;
-                    if (ligar && !existente.Ativo) existente.Ligar();
-                    return;
-                }
+                AbaRede rede = a as AbaRede;
+                if (rede != null)
+                    ids.Add(rede.Id.ToString());
             }
-            AbaRede rede = new AbaRede();
-            Preparar(rede);
-            if (ligar) rede.Ligar();
+            Config.Gravar("redes", string.Join(",", ids.ToArray()));
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (!e.Cancel)
+                GravarRedes();
         }
 
         void Preparar(Aba aba)
         {
             aba.LigarArrastar(AoArrastar, AoSoltar);
-            aba.Colunas = ColunasEscolhidas;
-            aba.Modelo = (Modelo)comboModelo.SelectedIndex;
+            AbaRede propria = aba as AbaRede;
+            if (propria == null || !propria.TemFormatoGuardado)
+            {
+                aba.Colunas = ColunasEscolhidas;
+                aba.Modelo = (Modelo)comboModelo.SelectedIndex;
+            }
             aba.Zoom = ZoomEscolhido;
             aba.Acompanhar = botaoAcompanhar.Checked;
             aba.MostrarComandos = botaoComandos.Checked;
@@ -343,6 +375,12 @@ namespace VisualizadorEscPos
                 }
                 faixa.Invalidate();
             };
+            aba.TituloMudou += delegate(object s, EventArgs e)
+            {
+                if (s == Ativa)
+                    Text = ((Aba)s).Titulo + " - Visualizador ESC/POS";
+                faixa.Invalidate();
+            };
             conteudo.Controls.Add(aba);
             aba.BringToFront();
             faixa.Adicionar(aba);
@@ -351,11 +389,17 @@ namespace VisualizadorEscPos
         void Fechar(Aba aba)
         {
             AbaRede rede = aba as AbaRede;
-            if (rede != null && rede.Ativo)
-                rede.Desligar();
+            if (rede != null)
+            {
+                if (rede.Ativo)
+                    rede.Desligar();
+                rede.Esquecer();
+            }
             faixa.Remover(aba);
             conteudo.Controls.Remove(aba);
             aba.Dispose();
+            if (rede != null)
+                GravarRedes();
             Sincronizar();
         }
 

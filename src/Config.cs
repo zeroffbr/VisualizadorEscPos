@@ -49,6 +49,17 @@ namespace VisualizadorEscPos
         public static void Gravar(string chave, object valor)
         {
             valores[chave] = valor is bool ? ((bool)valor ? "1" : "0") : Convert.ToString(valor);
+            Salvar();
+        }
+
+        public static void Remover(string chave)
+        {
+            if (valores.Remove(chave))
+                Salvar();
+        }
+
+        static void Salvar()
+        {
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(arquivo));

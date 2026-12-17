@@ -13,8 +13,8 @@ namespace VisualizadorEscPos
         string situacao = "";
         bool novidade;
 
-        public int Colunas { get { return colunas; } set { colunas = value; } }
-        public Modelo Modelo { get { return modelo; } set { modelo = value; } }
+        public int Colunas { get { return colunas; } set { colunas = value; FormatoMudou(); } }
+        public Modelo Modelo { get { return modelo; } set { modelo = value; FormatoMudou(); } }
         public float Zoom { get { return zoom; } set { zoom = value; } }
         public string Situacao { get { return situacao; } }
         public bool Novidade { get { return novidade; } set { novidade = value; } }
@@ -29,6 +29,7 @@ namespace VisualizadorEscPos
         public virtual string NomeImagem { get { return "impressao.png"; } }
 
         public event EventHandler SituacaoMudou;
+        public event EventHandler TituloMudou;
         public event Action<int> PedirZoom;
 
         protected Aba()
@@ -59,6 +60,16 @@ namespace VisualizadorEscPos
             situacao = texto;
             if (SituacaoMudou != null)
                 SituacaoMudou(this, EventArgs.Empty);
+        }
+
+        protected void AvisarTituloMudou()
+        {
+            if (TituloMudou != null)
+                TituloMudou(this, EventArgs.Empty);
+        }
+
+        protected virtual void FormatoMudou()
+        {
         }
 
         public void AplicarZoom(float novoZoom)

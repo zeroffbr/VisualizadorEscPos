@@ -10,11 +10,19 @@ namespace VisualizadorEscPos
     class AbaRede : Aba
     {
         const int MaximoTrabalhos = 300;
+        const int PortaInicial = 9100;
+        static readonly int[] ColunasValidas = { 48, 42, 40, 32 };
+        static readonly List<AbaRede> abertas = new List<AbaRede>();
 
+        readonly int id;
+        readonly bool formatoGuardado;
+        bool carregando = true;
         readonly ServidorRede servidor = new ServidorRede();
         readonly List<Trabalho> trabalhos = new List<Trabalho>();
         readonly Panel cabecalho = new Panel();
         readonly Label rotuloEstado = new Label();
+        readonly Label rotuloNome = new Label();
+        readonly TextBox campoNome = new TextBox();
         readonly Label rotuloPorta = new Label();
         readonly NumericUpDown campoPorta = new NumericUpDown();
         readonly CheckBox checkRede = new CheckBox();
@@ -26,8 +34,11 @@ namespace VisualizadorEscPos
         readonly ToolTip dicas = new ToolTip();
         string erro;
 
-        public AbaRede()
+        public AbaRede(int id)
         {
+            this.id = id;
+            abertas.Add(this);
+
             cabecalho.Dock = DockStyle.Top;
             cabecalho.Height = 52;
             cabecalho.BackColor = Tema.Superficie;
@@ -48,34 +59,59 @@ namespace VisualizadorEscPos
             rotuloEstado.Font = Tema.FonteForte;
             rotuloEstado.ForeColor = Tema.Texto;
 
+            rotuloNome.Text = "Nome";
+            rotuloNome.AutoSize = true;
+            rotuloNome.ForeColor = Tema.TextoSuave;
+            rotuloNome.Location = new Point(290, 17);
+
+            campoNome.Width = 120;
+            campoNome.Location = new Point(330, 14);
+            campoNome.BorderStyle = BorderStyle.FixedSingle;
+            campoNome.MaxLength = 40;
+            campoNome.Text = Config.Texto(Chave("nome"), NomePadrao(id));
+            dicas.SetToolTip(campoNome, "Nome da aba, por exemplo o nome da impressora no Lógica (CAIXA, BAR, COZINHA...)");
+            campoNome.TextChanged += delegate
+            {
+                Config.Gravar(Chave("nome"), campoNome.Text.Trim());
+                AvisarTituloMudou();
+            };
+
             rotuloPorta.Text = "Porta";
             rotuloPorta.AutoSize = true;
             rotuloPorta.ForeColor = Tema.TextoSuave;
-            rotuloPorta.Location = new Point(290, 17);
+            rotuloPorta.Location = new Point(464, 17);
 
             campoPorta.Minimum = 1;
             campoPorta.Maximum = 65535;
-            campoPorta.Value = Config.Inteiro("porta", 9100);
+            campoPorta.Value = Math.Max(1, Math.Min(65535, Config.Inteiro(Chave("porta"), PortaLivre())));
             campoPorta.Width = 70;
-            campoPorta.Location = new Point(330, 14);
+            campoPorta.Location = new Point(504, 14);
             campoPorta.BorderStyle = BorderStyle.FixedSingle;
+            campoPorta.ValueChanged += delegate
+            {
+                Config.Gravar(Chave("porta"), (int)campoPorta.Value);
+                AtualizarCabecalho();
+            };
 
             checkRede.Text = "Aceitar de outros computadores";
             checkRede.AutoSize = true;
             checkRede.ForeColor = Tema.Texto;
-            checkRede.Location = new Point(414, 16);
-            checkRede.Checked = Config.Logico("aceitarRede", false);
+            checkRede.Location = new Point(588, 16);
+            checkRede.Checked = Config.Logico(Chave("aceitarRede"), false);
+            checkRede.CheckedChanged += delegate { Config.Gravar(Chave("aceitarRede"), checkRede.Checked); };
             dicas.SetToolTip(checkRede, "Desmarcado, só aceita impressões deste computador (127.0.0.1). Marcado, o Windows pode pedir liberação no firewall.");
 
             botaoLigar.FlatStyle = FlatStyle.Flat;
             botaoLigar.FlatAppearance.BorderSize = 0;
             botaoLigar.Font = Tema.FonteForte;
             botaoLigar.Size = new Size(96, 30);
-            botaoLigar.Location = new Point(640, 11);
+            botaoLigar.Location = new Point(814, 11);
             botaoLigar.Cursor = Cursors.Hand;
             botaoLigar.Click += delegate { if (servidor.Ativo) Desligar(); else Ligar(); };
 
             cabecalho.Controls.Add(rotuloEstado);
+            cabecalho.Controls.Add(rotuloNome);
+            cabecalho.Controls.Add(campoNome);
             cabecalho.Controls.Add(rotuloPorta);
             cabecalho.Controls.Add(campoPorta);
             cabecalho.Controls.Add(checkRede);
@@ -143,19 +179,133 @@ namespace VisualizadorEscPos
             Controls.Add(cabecalho);
 
             servidor.TrabalhoRecebido += delegate(Trabalho t) { NaTela(delegate { Receber(t); }); };
-            servidor.Erro += delegate(string m) { NaTela(delegate { DefinirSituacao("Erro na impressora de rede: " + m); }); };
+            servidor.Erro += delegate(string m) { NaTela(delegate { DefinirSituacao("Erro em " + Nome + ": " + m); }); };
+
+            int colunasGuardadas = Config.Inteiro(Chave("colunas"), 0);
+            Modelo modeloGuardado;
+            if (Array.IndexOf(ColunasValidas, colunasGuardadas) >= 0
+                && Enum.TryParse(Config.Texto(Chave("modelo"), ""), out modeloGuardado)
+                && Enum.IsDefined(typeof(Modelo), modeloGuardado))
+            {
+                Colunas = colunasGuardadas;
+                Modelo = modeloGuardado;
+                formatoGuardado = true;
+            }
+
+            Config.Gravar(Chave("nome"), campoNome.Text.Trim());
+            Config.Gravar(Chave("porta"), (int)campoPorta.Value);
+            Config.Gravar(Chave("aceitarRede"), checkRede.Checked);
+            carregando = false;
 
             AtualizarCabecalho();
         }
 
-        public override string Titulo { get { return "Impressora de rede"; } }
-        public override string Dica { get { return "Recebe impressões pela rede (TCP) na porta " + campoPorta.Value; } }
+        public int Id { get { return id; } }
+        public string Nome
+        {
+            get
+            {
+                string nome = campoNome.Text.Trim();
+                return nome.Length > 0 ? nome : NomePadrao(id);
+            }
+        }
+        public bool TemFormatoGuardado { get { return formatoGuardado; } }
+
+        public override string Titulo { get { return Nome; } }
+        public override string Dica { get { return Nome + ": recebe impressões pela rede (TCP) na porta " + campoPorta.Value; } }
         public override char Glifo { get { return ''; } }
-        public override string NomeImagem { get { return "impressao-rede.png"; } }
+        public override string NomeImagem { get { return NomeArquivo(Nome) + ".png"; } }
 
         string PortaAcbr { get { return "TCP:127.0.0.1:" + campoPorta.Value; } }
 
         public bool Ativo { get { return servidor.Ativo; } }
+
+        string Chave(string nome)
+        {
+            return "rede" + id + "." + nome;
+        }
+
+        static string NomePadrao(int id)
+        {
+            return id == 1 ? "Impressora de rede" : "Impressora de rede " + id;
+        }
+
+        static string NomeArquivo(string nome)
+        {
+            foreach (char c in Path.GetInvalidFileNameChars())
+                nome = nome.Replace(c, '-');
+            return nome;
+        }
+
+        public static bool Existe(int id)
+        {
+            foreach (AbaRede a in abertas)
+                if (a.id == id)
+                    return true;
+            return false;
+        }
+
+        public static int ProximoId()
+        {
+            int id = 1;
+            while (Existe(id))
+                id++;
+            return id;
+        }
+
+        int PortaLivre()
+        {
+            int porta = PortaInicial;
+            bool usada = true;
+            while (usada && porta < 65535)
+            {
+                usada = false;
+                foreach (AbaRede a in abertas)
+                    if (a != this && (a.campoPorta.Value == porta || (a.servidor.Ativo && a.servidor.Porta == porta)))
+                        usada = true;
+                if (usada)
+                    porta++;
+            }
+            return porta;
+        }
+
+        AbaRede UsandoPorta(int porta)
+        {
+            foreach (AbaRede a in abertas)
+                if (a != this && a.servidor.Ativo && a.servidor.Porta == porta)
+                    return a;
+            return null;
+        }
+
+        protected override void FormatoMudou()
+        {
+            if (carregando)
+                return;
+            Config.Gravar(Chave("colunas"), Colunas);
+            Config.Gravar(Chave("modelo"), Modelo.ToString());
+        }
+
+        public void Esquecer()
+        {
+            foreach (string nome in new string[] { "nome", "porta", "aceitarRede", "ligada", "colunas", "modelo" })
+                Config.Remover(Chave(nome));
+        }
+
+        public static void MigrarConfigAntiga()
+        {
+            if (Config.Texto("redes", null) != null)
+                return;
+            bool ligada = Config.Logico("redeLigada", false);
+            if (Config.Texto("porta", null) != null)
+                Config.Gravar("rede1.porta", Config.Inteiro("porta", PortaInicial));
+            if (Config.Texto("aceitarRede", null) != null)
+                Config.Gravar("rede1.aceitarRede", Config.Logico("aceitarRede", false));
+            Config.Gravar("rede1.ligada", ligada);
+            Config.Gravar("redes", ligada ? "1" : "");
+            Config.Remover("porta");
+            Config.Remover("aceitarRede");
+            Config.Remover("redeLigada");
+        }
 
         void NaTela(MethodInvoker acao)
         {
@@ -168,21 +318,27 @@ namespace VisualizadorEscPos
         public void Ligar()
         {
             int porta = (int)campoPorta.Value;
+            AbaRede outra = UsandoPorta(porta);
+            if (outra != null)
+            {
+                erro = "A porta " + porta + " já está em uso pela aba " + outra.Nome;
+                DefinirSituacao("Não foi possível ligar " + Nome + ": " + erro);
+                AtualizarCabecalho();
+                return;
+            }
             try
             {
                 servidor.Iniciar(porta, checkRede.Checked);
                 erro = null;
-                Config.Gravar("porta", porta);
-                Config.Gravar("aceitarRede", checkRede.Checked);
-                Config.Gravar("redeLigada", true);
-                DefinirSituacao("Impressora de rede ligada na porta " + porta);
+                Config.Gravar(Chave("ligada"), true);
+                DefinirSituacao(Nome + " ligada na porta " + porta);
             }
             catch (SocketException ex)
             {
                 erro = ex.SocketErrorCode == SocketError.AddressAlreadyInUse
                     ? "A porta " + porta + " já está em uso por outro programa"
                     : ex.Message;
-                DefinirSituacao("Não foi possível ligar: " + erro);
+                DefinirSituacao("Não foi possível ligar " + Nome + ": " + erro);
             }
             AtualizarCabecalho();
         }
@@ -190,8 +346,8 @@ namespace VisualizadorEscPos
         public void Desligar()
         {
             servidor.Parar();
-            Config.Gravar("redeLigada", false);
-            DefinirSituacao("Impressora de rede desligada");
+            Config.Gravar(Chave("ligada"), false);
+            DefinirSituacao(Nome + " desligada");
             AtualizarCabecalho();
         }
 
@@ -264,7 +420,7 @@ namespace VisualizadorEscPos
             {
                 dialogo.Title = "Salvar a impressão recebida";
                 dialogo.Filter = "Impressão ESC/POS (*.prn)|*.prn";
-                dialogo.FileName = "impressao-" + t.Numero + "-" + t.Hora.ToString("HHmmss") + ".prn";
+                dialogo.FileName = NomeArquivo(Nome) + "-" + t.Numero + "-" + t.Hora.ToString("HHmmss") + ".prn";
                 if (dialogo.ShowDialog(this) == DialogResult.OK)
                 {
                     File.WriteAllBytes(dialogo.FileName, t.Dados);
@@ -306,6 +462,7 @@ namespace VisualizadorEscPos
             if (disposing)
             {
                 servidor.Parar();
+                abertas.Remove(this);
                 dicas.Dispose();
             }
             base.Dispose(disposing);

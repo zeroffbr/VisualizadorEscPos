@@ -17,18 +17,30 @@ Mostra na tela como uma impressora térmica imprimiria um arquivo com comandos E
 
 ## Impressora de rede
 
-O botão **Rede** abre uma aba que funciona como uma impressora térmica de rede, sem precisar de arquivo.
+O botão **Rede** abre uma aba que funciona como uma impressora térmica de rede, sem precisar de arquivo. Cada clique abre mais uma aba, e cada aba recebe numa porta própria. Assim dá para ter uma aba para cada impressora do Lógica e ver cada via no lugar certo.
 
-1. Clique em **Rede** para abrir a aba e depois em **Ligar**. Ela começa a receber em `127.0.0.1:9100`.
-2. Coloque na porta da impressora `TCP:127.0.0.1:9100`. O botão **Copiar** da aba copia esse texto.
-3. Cada impressão aparece na lista da esquerda, com a mais nova em cima e já selecionada. Clique numa anterior para rever.
+1. Clique em **Rede** para abrir a aba. Dê um **Nome** a ela (por exemplo COZINHA), confira a **Porta** e clique em **Ligar**. A primeira aba sugere a porta 9100, a segunda 9101, e assim por diante.
+2. Coloque na porta da impressora o texto que aparece na faixa da aba, por exemplo `TCP:127.0.0.1:9100`. O botão **Copiar** da aba copia esse texto.
+3. Cada impressão aparece na lista da esquerda da sua aba, com a mais nova em cima e já selecionada. Clique numa anterior para rever. Uma bolinha verde marca a aba que recebeu impressão nova.
 
+Exemplo com as quatro impressoras do Lógica:
+
+| Aba | Porta no visualizador | Porta da impressora no Lógica |
+| --- | --- | --- |
+| CAIXA | 9100 | `TCP:127.0.0.1:9100` |
+| BAR | 9101 | `TCP:127.0.0.1:9101` |
+| COZINHA | 9102 | `TCP:127.0.0.1:9102` |
+| PETISCO | 9103 | `TCP:127.0.0.1:9103` |
+
+- **Modelo** e **Colunas** valem para cada aba separadamente, então a COZINHA pode ser Bematech de 48 colunas e o CAIXA Epson de 32.
+- Duas abas não podem ficar ligadas na mesma porta. Se tentar, a aba avisa qual outra aba já está usando a porta.
 - Uma impressão termina quando a conexão fecha ou quando ela fica 0,7 s sem receber dados. Assim, cada impressão fica separada mesmo se o ACBr deixar a porta aberta.
 - Pedidos de status da Epson (`DLE EOT`) recebem a resposta "impressora pronta".
 - **Aceitar de outros computadores** recebe impressões vindas de outra máquina da rede. O Windows pode pedir liberação no firewall.
 - Clique com o botão direito numa impressão para salvá-la como `.prn` ou apagá-la, ou para limpar o histórico. A tecla Delete também apaga.
-- O programa lembra como a impressora de rede estava ao ser fechado: se estava ligada, volta ligada; se estava desligada, ou com a aba fechada, abre sem ela. O botão **Rede** só abre a aba, sem ligar. A porta, a opção de aceitar outros computadores e esse estado ficam guardados em `%APPDATA%\VisualizadorEscPos\config.ini`.
-- Fechar a aba desliga a impressora de rede.
+- O programa lembra as abas de rede abertas ao ser fechado, na mesma ordem: cada uma volta com o nome, a porta, o modelo, as colunas e a opção de aceitar outros computadores, ligada se estava ligada. Isso fica guardado em `%APPDATA%\VisualizadorEscPos\config.ini`.
+- Fechar uma aba desliga aquela impressora e esquece a configuração dela.
+- Quem usava a versão com uma aba só não perde a porta: ela passa a ser a da primeira aba.
 
 ## Linha de comando
 

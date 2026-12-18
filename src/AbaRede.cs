@@ -253,6 +253,8 @@ namespace VisualizadorEscPos
 
             servidor.TrabalhoRecebido += delegate(Trabalho t) { NaTela(delegate { Receber(t); }); };
             servidor.Erro += delegate(string m) { NaTela(delegate { DefinirSituacao("Erro em " + Nome + ": " + m); }); };
+            servidor.LerModelo = delegate { return Modelo; };
+            servidor.PedidoEnq += delegate(string m) { NaTela(delegate { DefinirSituacao(Nome + ": " + m); }); };
 
             int colunasGuardadas = Config.Inteiro(Chave("colunas"), 0);
             Modelo modeloGuardado;
@@ -359,7 +361,6 @@ namespace VisualizadorEscPos
 
         protected override void FormatoMudou()
         {
-            servidor.Modelo = Modelo;
             if (carregando)
                 return;
             Config.Gravar(Chave("colunas"), Colunas);

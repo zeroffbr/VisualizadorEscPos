@@ -33,9 +33,11 @@ namespace VisualizadorEscPos
         public int Porta { get; private set; }
         public bool AceitaRede { get; private set; }
 
-        // Modelo da aba: decide como responder ao ENQ, que cada fabricante usa de um jeito.
-        volatile Modelo modelo = Modelo.Epson;
-        public Modelo Modelo { get { return modelo; } set { modelo = value; } }
+        // Lê o modelo da aba na hora do pedido: decide como responder ao ENQ, que cada
+        // fabricante usa de um jeito.
+        public Func<Modelo> LerModelo;
+        // Avisa a aba de cada ENQ recebido e como foi respondido, para conferir o modelo.
+        public event Action<string> PedidoEnq;
 
         // A numeração continua depois da última impressão guardada no histórico.
         public void ContinuarDe(int ultimo)
@@ -129,7 +131,7 @@ namespace VisualizadorEscPos
                     }
                     if (lidos <= 0)
                         break;
-                    ResponderStatus(fluxo, buffer, lidos);
+                    ResponderStatus(fluxo, buffer, lidos, origem);
                     acumulado.Write(buffer, 0, lidos);
                 }
                 Entregar(acumulado, origem);
@@ -148,7 +150,7 @@ namespace VisualizadorEscPos
         // esperando. Os pedidos de 3 bytes ou mais são respondidos onde estiverem. Os de 1 e 2
         // bytes (ENQ, GS ENQ, ESC 0xC3...) só quando o trecho recebido não tem nada além de
         // pedidos, porque esses bytes aparecem soltos no meio de imagens.
-        void ResponderStatus(NetworkStream fluxo, byte[] buffer, int tamanho)
+        void ResponderStatus(NetworkStream fluxo, byte[] buffer, int tamanho, string origem)
         {
             bool soPedidos = SoConsultas(buffer, tamanho);
             for (int i = 0; i < tamanho; i++)
@@ -157,12 +159,31 @@ namespace VisualizadorEscPos
                 int usados = Consulta(buffer, i, tamanho, out resposta);
                 if (usados == 0 || (usados < 3 && !soPedidos))
                     continue;
+                if (buffer[i] == 0x05 && usados == 1)
+                    AvisarEnq(origem, resposta);
                 i += usados - 1;
                 if (resposta == null)
                     continue;
                 try { fluxo.Write(resposta, 0, resposta.Length); }
                 catch (IOException) { }
             }
+        }
+
+        void AvisarEnq(string origem, byte[] resposta)
+        {
+            Action<string> aviso = PedidoEnq;
+            if (aviso == null)
+                return;
+            string nome = InterpretadorEscPos.NomesModelos[(int)ModeloDaAba()];
+            aviso(resposta != null
+                ? "ENQ de " + origem + " respondido como " + nome + ": " + resposta[0].ToString("X2")
+                : "ENQ de " + origem + " sem resposta, porque o modelo da aba é " + nome);
+        }
+
+        Modelo ModeloDaAba()
+        {
+            Func<Modelo> ler = LerModelo;
+            return ler != null ? ler() : Modelo.Epson;
         }
 
         // Quantos bytes tem o pedido de status que começa em i (0 se não é um) e o que responder.
@@ -172,12 +193,12 @@ namespace VisualizadorEscPos
             resposta = null;
             int resta = fim - i;
             byte a = dados[i];
-            Modelo modeloAtual = modelo;
 
             // ENQ: um byte de status. Cada fabricante usa os bits de um jeito. Em Epson e Elgin
             // fica sem resposta, mas continua sendo pedido de status e não vira impressão.
             if (a == 0x05)
             {
+                Modelo modeloAtual = ModeloDaAba();
                 if (modeloAtual == Modelo.Bematech)
                     resposta = new byte[] { BematechEnq };
                 else if (modeloAtual == Modelo.Daruma)

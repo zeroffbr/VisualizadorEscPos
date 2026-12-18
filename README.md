@@ -153,6 +153,18 @@ A coluna **Sinais** da lista de cada aba Rede mostra *gaveta*, *bipe* ou *gaveta
 | Bematech e Elgin | `ESC v`, `ESC 0x80` (gaveta 2), `ESC p`, `DLE DC4 1` | `ESC ( A`, `ESC B`, `BEL` |
 | Daruma | `ESC p` | `BEL` |
 
+### Vias separadas pelo corte
+
+Quando uma impressão traz várias vias com corte entre elas (por exemplo a via do cliente e a do estabelecimento), cada via aparece como um item próprio na lista da aba Rede: *12.1*, *12.2*, *12.3*. As vias ficam juntas, na ordem em que saíram, e a primeira é selecionada quando a impressão chega.
+
+- Conta como corte o que a prévia mostra como corte, conforme o modelo da aba: `GS V`, `ESC i` e `ESC m` em todos, e também `ESC w` na Bematech e na Elgin (na Daruma o `ESC w` é altura dupla). Trocando o modelo, a lista é refeita.
+- Um trecho sem nada para ver no papel não vira via: um corte no fim da impressão, só avanço de papel, gaveta ou bipe depois do último corte, ou dois cortes seguidos ficam junto da via anterior. Uma impressão com uma via só continua com um item só, como antes.
+- Cada via é mostrada com a página de código, o alinhamento e o estilo que a impressora teria naquele ponto, mesmo quando esses comandos vêm só no começo da primeira via. A lista de comandos mostra só os da via, com a posição no arquivo inteiro.
+- A coluna **Bytes** e a barra de status mostram o tamanho da via; parar o mouse na linha mostra *Via 2 de 3 da impressão #12* e o total da impressão. A coluna **Sinais** marca a gaveta e o bipe da via onde o comando está.
+- **Buscar** acha a via que tem o texto. **Comparar com a anterior** numa via compara com a via anterior da mesma impressão (a primeira via compara com a última via da impressão anterior), e dá para comparar duas vias quaisquer com Ctrl + clique.
+- O histórico em disco continua guardando a impressão inteira, como chegou, então as impressões guardadas antes também aparecem separadas. **Repassar de novo** e **Salvar como .prn** usam sempre a impressão inteira, com os bytes originais, e **Apagar** uma via apaga a impressão com todas as vias (o menu avisa).
+- Para ver cada impressão inteira, com todas as vias num item só, desmarque **Separar as vias pelo corte** no botão direito da lista. A escolha vale para a aba e fica no `config.ini` (`redeN.separarVias`, ligado por padrão).
+
 ### Repassar para a impressora de verdade
 
 Na faixa de cada aba Rede, **Repassar para** manda cada impressão recebida também para uma impressora física. A prévia aparece na tela como sempre e os mesmos bytes vão para a impressora, então dá para conferir a tela e o papel juntos.

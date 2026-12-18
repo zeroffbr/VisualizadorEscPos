@@ -180,13 +180,19 @@ namespace VisualizadorEscPos
 
         public int Exibir(byte[] dados, int colunas, Modelo modelo, float zoom)
         {
+            return Exibir(dados, colunas, modelo, zoom, 0, 0);
+        }
+
+        // inicio e fim mostram só uma via da impressão (fim 0 = até o fim).
+        public int Exibir(byte[] dados, int colunas, Modelo modelo, float zoom, int inicio, int fim)
+        {
             if (dados == null)
             {
                 Limpar();
                 return 0;
             }
 
-            InterpretadorEscPos interpretador = new InterpretadorEscPos(dados, colunas, modelo);
+            InterpretadorEscPos interpretador = new InterpretadorEscPos(dados, colunas, modelo, inicio, fim);
             interpretador.Interpretar();
 
             AbreGaveta = interpretador.AbreGaveta;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -22,6 +23,20 @@ namespace VisualizadorEscPos
         // Se a impressão abre a gaveta ou bipa, para o modelo SinaisModelo (Sinais.De).
         public bool SinaisLidos, AbreGaveta, Bipa;
         public Modelo SinaisModelo;
+
+        // Uma via de uma impressão com cortes (Vias.De): Pai é a impressão inteira, Dados é o
+        // mesmo vetor dela e a via vai de Inicio a Fim (Fim 0 = até o fim). Numa impressão, Pai é null.
+        public Trabalho Pai;
+        public int Inicio, Fim;
+        public int Via, TotalVias;
+        // Na impressão inteira: as vias separadas para o modelo ViasModelo (null = uma via só).
+        public List<Trabalho> Vias;
+        public bool ViasLidas;
+        public Modelo ViasModelo;
+
+        public Trabalho Impressao { get { return Pai ?? this; } }
+        public int Tamanho { get { return (Fim > 0 ? Fim : Dados.Length) - Inicio; } }
+        public string Rotulo { get { return Via > 0 ? Numero + "." + Via : Numero.ToString(); } }
     }
 
     class ServidorRede

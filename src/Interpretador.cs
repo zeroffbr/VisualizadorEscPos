@@ -56,6 +56,7 @@ namespace VisualizadorEscPos
         public int Espaco;  // só na comparação: espaço vazio com esta altura, no lugar de linhas do outro lado
         public string Logo;      // logotipo da memória da impressora: chave usada em Logos (ex. "fs1")
         public string LogoNome;  // nome para mostrar, ex. "logotipo 1"
+        public bool AbreGaveta, Bipa;  // aviso de gaveta ou bipe (não conta como conteúdo de uma via)
 
         public bool Vazia { get { return Trechos.Count == 0; } }
 
@@ -102,6 +103,11 @@ namespace VisualizadorEscPos
 
         readonly byte[] d;
         int p;
+        readonly int fimVia;
+        // Só uma via de uma impressão com cortes: os bytes antes de inicio são lidos
+        // sem gerar linhas nem comandos, para a via começar com a página de código,
+        // o alinhamento e o estilo que a impressora teria nesse ponto.
+        int inicioVia;
         readonly Modelo modelo;
         bool utf8;
         readonly int larguraPapel;
@@ -132,10 +138,21 @@ namespace VisualizadorEscPos
         // A impressão manda abrir a gaveta ou bipar (qualquer modelo; ver Gaveta e Bipe).
         public bool AbreGaveta;
         public bool Bipa;
+        // Cada corte: posição logo depois do comando nos bytes e índice da linha de corte em Linhas.
+        public readonly List<int> FimDosCortes = new List<int>();
+        public readonly List<int> LinhasDeCorte = new List<int>();
 
         public InterpretadorEscPos(byte[] dados, int colunas, Modelo modeloImpressora)
+            : this(dados, colunas, modeloImpressora, 0, 0)
+        {
+        }
+
+        // inicio e fim limitam a uma via (fim 0 = até o fim dos bytes).
+        public InterpretadorEscPos(byte[] dados, int colunas, Modelo modeloImpressora, int inicio, int fim)
         {
             d = dados;
+            fimVia = fim > 0 && fim < dados.Length ? fim : dados.Length;
+            inicioVia = Math.Max(0, Math.Min(inicio, fimVia));
             modelo = modeloImpressora;
             larguraPapel = colunas * 12;
             estilo = new Estilo();
@@ -149,9 +166,11 @@ namespace VisualizadorEscPos
 
         public void Interpretar()
         {
-            while (p < d.Length)
+            while (p < fimVia)
             {
                 int ini = p;
+                if (inicioVia > 0 && ini >= inicioVia)
+                    ComecarVia();
                 byte b = d[p++];
                 emCurso = Comandos.Count + (textoPendente.Length > 0 ? 1 : 0);
                 if (b < 0x20)
@@ -166,6 +185,31 @@ namespace VisualizadorEscPos
             FecharTexto();
             if (!atual.Vazia)
                 Guardar(atual);
+        }
+
+        // Chegou ao começo da via: esquece o que as vias anteriores desenharam,
+        // mas mantém o estado da impressora (tabela, estilo, alinhamento, códigos de barras).
+        void ComecarVia()
+        {
+            inicioVia = 0;
+            FecharTexto();
+            Linhas.Clear();
+            Comandos.Clear();
+            FimDosCortes.Clear();
+            LinhasDeCorte.Clear();
+            AbreGaveta = false;
+            Bipa = false;
+            ultimoGuardado = -1;
+            origemAlinhamento = -1;
+            oNegrito = oSublinhado = oInvertido = oFonteB = oItalico = oLargura = oAltura = -1;
+            if (atual.Vazia)
+            {
+                atual.Primeiro = -1;
+                atual.Ultimo = -1;
+                atual.OrigemAlinhamento = -1;
+            }
+            else
+                atual = new Linha();
         }
 
         void Controle(int ini, byte b)
@@ -1373,6 +1417,8 @@ namespace VisualizadorEscPos
             Linha l = new Linha();
             l.Tipo = TipoLinha.Corte;
             l.Aviso = parcial ? "corte parcial" : "corte total";
+            LinhasDeCorte.Add(Linhas.Count);
+            FimDosCortes.Add(p);
             Guardar(l);
         }
 
@@ -1382,12 +1428,14 @@ namespace VisualizadorEscPos
         {
             AbreGaveta = true;
             Aviso(qual == 2 ? "[abre a gaveta 2]" : "[abre a gaveta]");
+            Linhas[Linhas.Count - 1].AbreGaveta = true;
         }
 
         void Bipe()
         {
             Bipa = true;
             Aviso("[bipe]");
+            Linhas[Linhas.Count - 1].Bipa = true;
         }
 
         // Texto curto para a barra de status, ou "" quando não abre a gaveta nem bipa.

@@ -14,7 +14,7 @@ namespace VisualizadorEscPos
                 return;
             try
             {
-                InterpretadorEscPos interpretador = new InterpretadorEscPos(t.Dados, 48, modelo);
+                InterpretadorEscPos interpretador = new InterpretadorEscPos(t.Dados, 48, modelo, t.Inicio, t.Fim);
                 interpretador.Interpretar();
                 Guardar(t, modelo, interpretador);
             }

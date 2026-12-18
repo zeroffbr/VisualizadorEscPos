@@ -53,7 +53,7 @@ namespace VisualizadorEscPos
                 string texto;
                 try
                 {
-                    InterpretadorEscPos interpretador = new InterpretadorEscPos(t.Dados, colunas, modelo);
+                    InterpretadorEscPos interpretador = new InterpretadorEscPos(t.Dados, colunas, modelo, t.Inicio, t.Fim);
                     interpretador.Interpretar();
                     texto = Exportacao.Texto(interpretador.Linhas, colunas);
                     Sinais.Guardar(t, modelo, interpretador);

@@ -46,6 +46,8 @@ namespace VisualizadorEscPos
         readonly Timer marcarSinais = new Timer();
         string termoBusca = "";
         bool montandoLista;
+        bool separarVias;
+        Modelo modeloDaLista;
         readonly ListView lista = new ListView();
         readonly Splitter divisor = new Splitter();
         readonly ToolTip dicas = new ToolTip();
@@ -282,7 +284,7 @@ namespace VisualizadorEscPos
             barraBusca.Controls.Add(rotuloBusca);
 
             colunaLista.Dock = DockStyle.Left;
-            colunaLista.Width = 456;
+            colunaLista.Width = 464;
             colunaLista.BackColor = Tema.Superficie;
 
             lista.Dock = DockStyle.Fill;
@@ -291,7 +293,7 @@ namespace VisualizadorEscPos
             lista.HideSelection = false;
             lista.MultiSelect = true;
             lista.BorderStyle = BorderStyle.None;
-            lista.Columns.Add("#", 44);
+            lista.Columns.Add("#", 52);
             lista.Columns.Add("Hora", 90);
             lista.Columns.Add("Bytes", 64, HorizontalAlignment.Right);
             lista.Columns.Add("Origem", 84);
@@ -308,16 +310,28 @@ namespace VisualizadorEscPos
             ToolStripItem itemRepassar = menu.Items.Add("Repassar de novo", null, delegate { RepassarSelecionado(); });
             ToolStripItem itemApagar = menu.Items.Add("Apagar", null, delegate { ApagarSelecionado(); });
             menu.Items.Add(new ToolStripSeparator());
+            ToolStripMenuItem itemVias = new ToolStripMenuItem("Separar as vias pelo corte");
+            itemVias.ToolTipText = "Uma impressão com várias vias e corte entre elas aparece como um item para cada via (12.1, 12.2...)";
+            itemVias.Click += delegate { MudarSepararVias(!separarVias); };
+            menu.Items.Add(itemVias);
             menu.Opening += delegate
             {
                 int n = lista.SelectedItems.Count;
+                bool via = n > 0 && TemVia(lista.SelectedItems);
+                int impressoes = ImpressoesSelecionadas().Count;
                 itemComparar.Text = n == 2 ? "Comparar as duas selecionadas" : "Comparar com a anterior";
                 itemComparar.Enabled = n == 2 || (n == 1 && Anterior((Trabalho)lista.SelectedItems[0].Tag) != null);
                 itemComparar.ToolTipText = "Para comparar duas quaisquer, selecione as duas com Ctrl + clique";
                 itemSalvar.Enabled = n == 1;
+                itemSalvar.Text = via ? "Salvar a impressão inteira como .prn..." : "Salvar como .prn...";
                 itemRepassar.Enabled = n == 1;
+                itemRepassar.Text = via ? "Repassar a impressão inteira de novo" : "Repassar de novo";
                 itemApagar.Enabled = n > 0;
-                itemApagar.Text = n > 1 ? "Apagar as " + n : "Apagar";
+                if (via)
+                    itemApagar.Text = impressoes > 1 ? "Apagar as " + impressoes + " impressões (todas as vias)" : "Apagar a impressão (todas as vias)";
+                else
+                    itemApagar.Text = n > 1 ? "Apagar as " + n : "Apagar";
+                itemVias.Checked = separarVias;
             };
             menu.Items.Add("Limpar histórico", null, delegate { LimparTudo(); });
             menu.Items.Add(MenuHistorico());
@@ -353,6 +367,8 @@ namespace VisualizadorEscPos
                 formatoGuardado = true;
             }
 
+            separarVias = Config.Logico(Chave("separarVias"), true);
+            modeloDaLista = Modelo;
             Config.Gravar(Chave("nome"), campoNome.Text.Trim());
             Config.Gravar(Chave("porta"), (int)campoPorta.Value);
             Config.Gravar(Chave("aceitarRede"), checkRede.Checked);
@@ -454,8 +470,9 @@ namespace VisualizadorEscPos
                 return;
             Config.Gravar(Chave("colunas"), Colunas);
             Config.Gravar(Chave("modelo"), Modelo.ToString());
-            // O texto de cada impressão pode mudar com a página de código ou a quebra de linha.
-            if (termoBusca.Length > 0)
+            // O texto de cada impressão pode mudar com a página de código ou a quebra de linha,
+            // e o comando de corte que separa as vias muda com o modelo.
+            if (termoBusca.Length > 0 || (separarVias && Modelo != modeloDaLista))
                 MontarLista();
             else
                 RefazerSinais();
@@ -464,7 +481,7 @@ namespace VisualizadorEscPos
         public void Esquecer()
         {
             historico.ApagarPasta();
-            foreach (string nome in new string[] { "nome", "porta", "aceitarRede", "ligada", "colunas", "modelo", "repassar" })
+            foreach (string nome in new string[] { "nome", "porta", "aceitarRede", "ligada", "colunas", "modelo", "repassar", "separarVias" })
                 Config.Remover(Chave(nome));
         }
 
@@ -556,15 +573,22 @@ namespace VisualizadorEscPos
         void Receber(Trabalho t)
         {
             trabalhos.Add(t);
+            List<Trabalho> itens = ItensDe(t);
             Sinais.De(t, Modelo);
-            // Com uma busca ativa, a impressão nova só entra na lista se tiver o texto buscado.
-            bool aparece = Bate(t);
+            // Com uma busca ativa, a impressão nova (ou a via) só entra na lista se tiver o texto buscado.
+            // As vias ficam em cima, na ordem em que saíram (12.1, 12.2), e a primeira é selecionada.
             ListViewItem item = null;
-            if (aparece)
+            int posicao = 0;
+            foreach (Trabalho via in itens)
             {
-                item = NovoItem(t);
-                lista.Items.Insert(0, item);
+                if (!Bate(via))
+                    continue;
+                ListViewItem novo = NovoItem(via);
+                lista.Items.Insert(posicao++, novo);
+                if (item == null)
+                    item = novo;
             }
+            bool aparece = item != null;
             historico.Gravar(t);
             Podar();
             if (item != null && item.ListView != null)
@@ -575,7 +599,8 @@ namespace VisualizadorEscPos
             }
             Novidade = true;
             DefinirSituacao("Impressão #" + t.Numero + " recebida de " + t.Origem + " às " + t.Hora.ToString("HH:mm:ss")
-                + "  —  " + t.Dados.Length + " bytes" + Sinais.Situacao(t.AbreGaveta, t.Bipa)
+                + "  —  " + t.Dados.Length + " bytes" + (itens.Count > 1 ? "  —  " + itens.Count + " vias" : "")
+                + Sinais.Situacao(t.AbreGaveta, t.Bipa)
                 + "  —  " + trabalhos.Count + " no histórico"
                 + (aparece ? "" : "  —  fora da lista porque não tem o texto buscado"));
             Repassar(t, false);
@@ -585,14 +610,14 @@ namespace VisualizadorEscPos
 
         ListViewItem NovoItem(Trabalho t)
         {
-            ListViewItem item = new ListViewItem(t.Numero.ToString());
+            ListViewItem item = new ListViewItem(t.Rotulo);
             item.SubItems.Add(t.Hora.Date == DateTime.Today ? t.Hora.ToString("HH:mm:ss") : t.Hora.ToString("dd/MM HH:mm"));
-            item.SubItems.Add(t.Dados.Length.ToString());
+            item.SubItems.Add(t.Tamanho.ToString());
             item.SubItems.Add(t.Origem);
-            item.SubItems.Add(t.Repasse ?? "");
+            item.SubItems.Add(t.Impressao.Repasse ?? "");
             item.SubItems.Add("");
             item.Tag = t;
-            if (t.FalhaRepasse != null)
+            if (t.Impressao.FalhaRepasse != null)
                 item.ForeColor = Tema.Vermelho;
             if (t.SinaisLidos && t.SinaisModelo == Modelo)
                 MostrarSinais(item);
@@ -604,15 +629,18 @@ namespace VisualizadorEscPos
             return item;
         }
 
-        // Dica da linha da lista: falha do repasse e se abre a gaveta ou bipa.
+        // Dica da linha da lista: qual via é, falha do repasse e se abre a gaveta ou bipa.
         string DicaDaLinha(Trabalho t)
         {
+            List<string> partes = new List<string>();
+            if (t.Via > 0)
+                partes.Add("Via " + t.Via + " de " + t.TotalVias + " da impressão #" + t.Numero + " (" + t.Impressao.Dados.Length + " bytes no total)");
+            if (t.Impressao.FalhaRepasse != null)
+                partes.Add("Repasse: " + t.Impressao.FalhaRepasse);
             string sinais = t.SinaisLidos && t.SinaisModelo == Modelo ? InterpretadorEscPos.DescreverSinais(t.AbreGaveta, t.Bipa) : "";
             if (sinais.Length > 0)
-                sinais = char.ToUpper(sinais[0]) + sinais.Substring(1);
-            if (t.FalhaRepasse == null)
-                return sinais;
-            return "Repasse: " + t.FalhaRepasse + (sinais.Length > 0 ? "\n" + sinais : "");
+                partes.Add(char.ToUpper(sinais[0]) + sinais.Substring(1));
+            return string.Join("\n", partes.ToArray());
         }
 
         void MostrarSinais(ListViewItem item)
@@ -658,6 +686,73 @@ namespace VisualizadorEscPos
             return null;
         }
 
+        // Os itens da lista de uma impressão: um só, ou um para cada via.
+        List<ListViewItem> ItensDaImpressao(Trabalho impressao)
+        {
+            List<ListViewItem> r = new List<ListViewItem>();
+            foreach (ListViewItem item in lista.Items)
+                if (((Trabalho)item.Tag).Impressao == impressao)
+                    r.Add(item);
+            return r;
+        }
+
+        // Separação pelo corte
+
+        // O que a impressão mostra na lista: ela mesma ou as vias, na ordem em que saíram.
+        List<Trabalho> ItensDe(Trabalho t)
+        {
+            List<Trabalho> vias = separarVias ? Vias.De(t, Modelo) : null;
+            if (vias != null)
+                return vias;
+            List<Trabalho> r = new List<Trabalho>();
+            r.Add(t);
+            return r;
+        }
+
+        int TotalDeItens()
+        {
+            int n = 0;
+            foreach (Trabalho t in trabalhos)
+                n += ItensDe(t).Count;
+            return n;
+        }
+
+        // A mesma via da mesma impressão (as vias são refeitas quando o modelo muda).
+        static bool Mesmo(Trabalho a, Trabalho b)
+        {
+            return a != null && b != null && a.Impressao == b.Impressao && a.Via == b.Via;
+        }
+
+        static bool TemVia(ListView.SelectedListViewItemCollection itens)
+        {
+            foreach (ListViewItem item in itens)
+                if (((Trabalho)item.Tag).Via > 0)
+                    return true;
+            return false;
+        }
+
+        List<Trabalho> ImpressoesSelecionadas()
+        {
+            List<Trabalho> r = new List<Trabalho>();
+            foreach (ListViewItem item in lista.SelectedItems)
+            {
+                Trabalho t = ((Trabalho)item.Tag).Impressao;
+                if (!r.Contains(t))
+                    r.Add(t);
+            }
+            return r;
+        }
+
+        void MudarSepararVias(bool separar)
+        {
+            separarVias = separar;
+            Config.Gravar(Chave("separarVias"), separar);
+            MontarLista();
+            DefinirSituacao(separar
+                ? Nome + ": cada via separada por corte aparece como um item da lista"
+                : Nome + ": cada impressão aparece inteira na lista, com todas as vias");
+        }
+
         // Traz de volta as impressões guardadas da última vez. A leitura roda em segundo plano;
         // o que chegar pela rede enquanto isso fica em cima, como mais novo.
         void CarregarHistorico()
@@ -683,7 +778,8 @@ namespace VisualizadorEscPos
                     }
                     lista.BeginUpdate();
                     for (int i = lidos.Count - 1; i >= 0; i--)
-                        lista.Items.Add(NovoItem(lidos[i]));
+                        foreach (Trabalho via in ItensDe(lidos[i]))
+                            lista.Items.Add(NovoItem(via));
                     lista.EndUpdate();
                     Podar();
                     if (lista.SelectedItems.Count == 0 && lista.Items.Count > 0)
@@ -716,8 +812,7 @@ namespace VisualizadorEscPos
                 Trabalho velho = trabalhos[i];
                 trabalhos.RemoveAt(i);
                 historico.Apagar(velho);
-                ListViewItem item = ItemDe(velho);
-                if (item != null)
+                foreach (ListViewItem item in ItensDaImpressao(velho))
                 {
                     saiuSelecionado |= item.Selected;
                     lista.Items.Remove(item);
@@ -765,6 +860,7 @@ namespace VisualizadorEscPos
             List<Trabalho> marcados = new List<Trabalho>();
             foreach (ListViewItem item in lista.SelectedItems)
                 marcados.Add((Trabalho)item.Tag);
+            modeloDaLista = Modelo;
             Cursor antes = Cursor.Current;
             Cursor.Current = Cursors.WaitCursor;
             montandoLista = true;
@@ -774,15 +870,17 @@ namespace VisualizadorEscPos
                 lista.Items.Clear();
                 for (int i = trabalhos.Count - 1; i >= 0; i--)
                 {
-                    Trabalho t = trabalhos[i];
-                    if (!Bate(t))
-                        continue;
-                    ListViewItem item = NovoItem(t);
-                    lista.Items.Add(item);
-                    if (marcados.Contains(t))
-                        item.Selected = true;
-                    if (t == focado)
-                        item.Focused = true;
+                    foreach (Trabalho t in ItensDe(trabalhos[i]))
+                    {
+                        if (!Bate(t))
+                            continue;
+                        ListViewItem item = NovoItem(t);
+                        lista.Items.Add(item);
+                        if (EstaEm(marcados, t))
+                            item.Selected = true;
+                        if (focado != null && Corresponde(focado, t))
+                            item.Focused = true;
+                    }
                 }
                 if (lista.SelectedItems.Count == 0 && lista.Items.Count > 0)
                 {
@@ -808,6 +906,23 @@ namespace VisualizadorEscPos
                     : "Nenhuma das " + trabalhos.Count + " impressões de " + Nome + " tem \"" + campoBusca.Text.Trim() + "\"");
         }
 
+        static bool EstaEm(List<Trabalho> marcados, Trabalho t)
+        {
+            foreach (Trabalho m in marcados)
+                if (Corresponde(m, t))
+                    return true;
+            return false;
+        }
+
+        // O item t da lista nova é o que estava selecionado (antes) na lista velha: a mesma via,
+        // ou a impressão inteira, que vira a via 1 quando passa a separar e volta quando deixa de separar.
+        static bool Corresponde(Trabalho antes, Trabalho t)
+        {
+            if (antes.Impressao != t.Impressao)
+                return false;
+            return antes.Via == t.Via || t.Via == 0 || (antes.Via == 0 && t.Via == 1);
+        }
+
         void AtualizarContagem()
         {
             if (termoBusca.Length == 0)
@@ -815,7 +930,7 @@ namespace VisualizadorEscPos
             else
             {
                 int n = lista.Items.Count;
-                rotuloBusca.Text = n == 0 ? "nenhuma" : n + " de " + trabalhos.Count;
+                rotuloBusca.Text = n == 0 ? "nenhuma" : n + " de " + TotalDeItens();
                 rotuloBusca.ForeColor = n == 0 ? Tema.Vermelho : Tema.TextoSuave;
             }
             barraBusca.PerformLayout();
@@ -914,11 +1029,11 @@ namespace VisualizadorEscPos
         // Se a busca a esconde, a busca é limpa.
         public void MostrarTrabalho(Trabalho t)
         {
-            ListViewItem item = ItemDe(t);
+            ListViewItem item = PrimeiroItemDe(t);
             if (item == null && termoBusca.Length > 0 && trabalhos.Contains(t))
             {
                 LimparBusca();
-                item = ItemDe(t);
+                item = PrimeiroItemDe(t);
             }
             if (item == null)
                 return;
@@ -927,6 +1042,16 @@ namespace VisualizadorEscPos
             item.Focused = true;
             item.EnsureVisible();
             lista.Focus();
+        }
+
+        // A primeira via da impressão que aparece na lista (a de baixo entre as vias dela).
+        ListViewItem PrimeiroItemDe(Trabalho impressao)
+        {
+            ListViewItem primeiro = null;
+            foreach (ListViewItem item in ItensDaImpressao(impressao))
+                if (primeiro == null || ((Trabalho)item.Tag).Via < ((Trabalho)primeiro.Tag).Via)
+                    primeiro = item;
+            return primeiro;
         }
 
         Trabalho Selecionado
@@ -954,20 +1079,41 @@ namespace VisualizadorEscPos
         LadoComparacao Lado(Trabalho t)
         {
             LadoComparacao lado = new LadoComparacao();
-            lado.Titulo = Nome + "  #" + t.Numero + "  "
-                + (t.Hora.Date == DateTime.Today ? t.Hora.ToString("HH:mm:ss") : t.Hora.ToString("dd/MM HH:mm:ss"));
+            lado.Titulo = Nome + "  #" + t.Rotulo + "  "
+                + (t.Hora.Date == DateTime.Today ? t.Hora.ToString("HH:mm:ss") : t.Hora.ToString("dd/MM HH:mm:ss"))
+                + (t.Via > 0 ? "  (via " + t.Via + " de " + t.TotalVias + ")" : "");
             lado.Dados = t.Dados;
+            lado.Inicio = t.Inicio;
+            lado.Fim = t.Fim;
             lado.Colunas = Colunas;
             lado.Modelo = Modelo;
             return lado;
         }
 
-        // A impressão recebida logo antes (a de baixo na lista sem busca, que tem a mais nova em cima).
+        // A impressão recebida logo antes. Numa via, a via anterior da mesma impressão;
+        // na primeira via, a última via da impressão anterior.
         // Com busca, continua sendo a anterior de verdade, mesmo que ela esteja escondida.
         Trabalho Anterior(Trabalho t)
         {
-            int i = trabalhos.IndexOf(t);
-            return i > 0 ? trabalhos[i - 1] : null;
+            if (t.Via > 1)
+            {
+                List<Trabalho> vias = ItensDe(t.Impressao);
+                for (int v = 1; v < vias.Count; v++)
+                    if (Mesmo(vias[v], t))
+                        return vias[v - 1];
+            }
+            int i = trabalhos.IndexOf(t.Impressao);
+            if (i <= 0)
+                return null;
+            List<Trabalho> antes = ItensDe(trabalhos[i - 1]);
+            return antes[antes.Count - 1];
+        }
+
+        // Ordem em que saíram da impressora.
+        bool SaiuAntes(Trabalho a, Trabalho b)
+        {
+            int ia = trabalhos.IndexOf(a.Impressao), ib = trabalhos.IndexOf(b.Impressao);
+            return ia != ib ? ia < ib : a.Via < b.Via;
         }
 
         // Com duas selecionadas, compara as duas; com uma, compara com a anterior.
@@ -978,7 +1124,7 @@ namespace VisualizadorEscPos
             if (lista.SelectedItems.Count == 2)
             {
                 Trabalho x = (Trabalho)lista.SelectedItems[0].Tag, y = (Trabalho)lista.SelectedItems[1].Tag;
-                bool xAntes = trabalhos.IndexOf(x) < trabalhos.IndexOf(y);
+                bool xAntes = SaiuAntes(x, y);
                 antiga = xAntes ? x : y;
                 nova = xAntes ? y : x;
             }
@@ -988,7 +1134,7 @@ namespace VisualizadorEscPos
                 antiga = Anterior(nova);
                 if (antiga == null)
                 {
-                    DefinirSituacao("Não há impressão anterior à #" + nova.Numero + " para comparar");
+                    DefinirSituacao("Não há impressão anterior à #" + nova.Rotulo + " para comparar");
                     return;
                 }
             }
@@ -1008,7 +1154,7 @@ namespace VisualizadorEscPos
                 Visao.Limpar();
                 return;
             }
-            int comandos = Visao.Exibir(t.Dados, Colunas, Modelo, Zoom);
+            int comandos = Visao.Exibir(t.Dados, Colunas, Modelo, Zoom, t.Inicio, t.Fim);
             if (termoBusca.Length > 0)
                 Visao.MarcarBusca(termoBusca);
             // A prévia acabou de interpretar a impressão: aproveita para marcar a linha.
@@ -1020,9 +1166,10 @@ namespace VisualizadorEscPos
             if (linha != null)
                 MostrarSinais(linha);
             string quando = t.Hora.Date == DateTime.Today ? "às " + t.Hora.ToString("HH:mm:ss") : "em " + t.Hora.ToString("dd/MM/yyyy HH:mm:ss");
-            DefinirSituacao("Impressão #" + t.Numero + " de " + t.Origem + " " + quando
-                + "  —  " + t.Dados.Length + " bytes  —  " + comandos + " comandos" + Sinais.Situacao(t.AbreGaveta, t.Bipa)
-                + (t.FalhaRepasse != null ? "  —  repasse falhou: " + t.FalhaRepasse : ""));
+            DefinirSituacao("Impressão #" + t.Numero + (t.Via > 0 ? ", via " + t.Via + " de " + t.TotalVias : "")
+                + " de " + t.Origem + " " + quando
+                + "  —  " + t.Tamanho + " bytes  —  " + comandos + " comandos" + Sinais.Situacao(t.AbreGaveta, t.Bipa)
+                + (t.Impressao.FalhaRepasse != null ? "  —  repasse falhou: " + t.Impressao.FalhaRepasse : ""));
         }
 
         class OpcaoRepasse
@@ -1234,29 +1381,30 @@ namespace VisualizadorEscPos
             t.Repasse = estado;
             t.FalhaRepasse = falha;
             historico.GravarEstado(t);
-            foreach (ListViewItem item in lista.Items)
+            foreach (ListViewItem item in ItensDaImpressao(t))
             {
-                if (item.Tag != t)
-                    continue;
                 item.SubItems[4].Text = estado;
                 item.ForeColor = falha != null ? Tema.Vermelho : lista.ForeColor;
-                item.ToolTipText = DicaDaLinha(t);
-                break;
+                item.ToolTipText = DicaDaLinha((Trabalho)item.Tag);
             }
         }
 
+        // Sempre a impressão inteira, com os bytes como chegaram, mesmo com uma via selecionada.
         void RepassarSelecionado()
         {
             Trabalho t = Selecionado;
             if (t != null)
-                Repassar(t, true);
+                Repassar(t.Impressao, true);
         }
 
         void SalvarTrabalho()
         {
+            // Uma via sozinha perderia a página de código e o estilo das anteriores:
+            // salva a impressão inteira, como chegou.
             Trabalho t = Selecionado;
             if (t == null)
                 return;
+            t = t.Impressao;
             using (SaveFileDialog dialogo = new SaveFileDialog())
             {
                 dialogo.Title = "Salvar a impressão recebida";
@@ -1274,15 +1422,18 @@ namespace VisualizadorEscPos
         {
             if (lista.SelectedItems.Count == 0)
                 return;
-            ListViewItem[] itens = new ListViewItem[lista.SelectedItems.Count];
-            lista.SelectedItems.CopyTo(itens, 0);
-            int indice = itens[0].Index;
+            // Apagar uma via apaga a impressão inteira, com as outras vias: o histórico guarda a impressão como chegou.
+            int indice = lista.SelectedItems[0].Index;
+            List<Trabalho> impressoes = ImpressoesSelecionadas();
             lista.BeginUpdate();
-            foreach (ListViewItem item in itens)
+            foreach (Trabalho t in impressoes)
             {
-                trabalhos.Remove((Trabalho)item.Tag);
-                historico.Apagar((Trabalho)item.Tag);
-                lista.Items.Remove(item);
+                foreach (ListViewItem item in ItensDaImpressao(t))
+                    indice = Math.Min(indice, item.Index);
+                trabalhos.Remove(t);
+                historico.Apagar(t);
+                foreach (ListViewItem item in ItensDaImpressao(t))
+                    lista.Items.Remove(item);
             }
             lista.EndUpdate();
             AtualizarContagem();

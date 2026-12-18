@@ -14,6 +14,7 @@ namespace VisualizadorEscPos
         public byte[] Dados;
         public int Colunas = 48;
         public Modelo Modelo = Modelo.Epson;
+        public int Inicio, Fim;  // só uma via da impressão (Fim 0 = até o fim)
 
         public static byte[] LerArquivo(string caminho)
         {
@@ -236,9 +237,9 @@ namespace VisualizadorEscPos
             MinimumSize = new Size(640, 400);
             zoom = (int)Math.Round(zoomInicial * 100);
 
-            InterpretadorEscPos ia = new InterpretadorEscPos(a.Dados ?? new byte[0], a.Colunas, a.Modelo);
+            InterpretadorEscPos ia = new InterpretadorEscPos(a.Dados ?? new byte[0], a.Colunas, a.Modelo, a.Inicio, a.Fim);
             ia.Interpretar();
-            InterpretadorEscPos ib = new InterpretadorEscPos(b.Dados ?? new byte[0], b.Colunas, b.Modelo);
+            InterpretadorEscPos ib = new InterpretadorEscPos(b.Dados ?? new byte[0], b.Colunas, b.Modelo, b.Inicio, b.Fim);
             ib.Interpretar();
             alinhamento = AlinhamentoComparacao.Calcular(ia.Linhas, ib.Linhas);
 

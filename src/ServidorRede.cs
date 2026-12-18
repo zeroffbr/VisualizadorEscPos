@@ -157,13 +157,16 @@ namespace VisualizadorEscPos
                 int usados = Consulta(buffer, i, tamanho, out resposta);
                 if (usados == 0 || (usados < 3 && !soPedidos))
                     continue;
+                i += usados - 1;
+                if (resposta == null)
+                    continue;
                 try { fluxo.Write(resposta, 0, resposta.Length); }
                 catch (IOException) { }
-                i += usados - 1;
             }
         }
 
         // Quantos bytes tem o pedido de status que começa em i (0 se não é um) e o que responder.
+        // resposta fica null quando o pedido é reconhecido mas não tem resposta neste modelo.
         int Consulta(byte[] dados, int i, int fim, out byte[] resposta)
         {
             resposta = null;
@@ -171,14 +174,15 @@ namespace VisualizadorEscPos
             byte a = dados[i];
             Modelo modeloAtual = modelo;
 
-            // ENQ: um byte de status. Cada fabricante usa os bits de um jeito.
+            // ENQ: um byte de status. Cada fabricante usa os bits de um jeito. Em Epson e Elgin
+            // fica sem resposta, mas continua sendo pedido de status e não vira impressão.
             if (a == 0x05)
             {
                 if (modeloAtual == Modelo.Bematech)
                     resposta = new byte[] { BematechEnq };
                 else if (modeloAtual == Modelo.Daruma)
                     resposta = new byte[] { DarumaEnq };
-                return resposta != null ? 1 : 0;
+                return 1;
             }
             if (resta < 2)
                 return 0;

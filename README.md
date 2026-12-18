@@ -93,7 +93,7 @@ Programas como o ACBr perguntam o estado da impressora antes ou depois de imprim
 | Daruma `GS ENQ` | `1D 05` | `10` |
 | Daruma firmware, modelo e configuração | `1B C7`, `1B C3`, `1B E5` | texto terminado em CR (`1.00`, `DR800`, configuração de 48 colunas com guilhotina) |
 
-- O `ENQ` sozinho quer dizer coisas diferentes na Bematech e na Daruma, por isso a resposta segue o **Modelo** da aba. Com Epson e compatíveis ou Elgin, o `ENQ` fica sem resposta.
+- O `ENQ` sozinho quer dizer coisas diferentes na Bematech e na Daruma, por isso a resposta segue o **Modelo** da aba. Com Epson e compatíveis ou Elgin, o `ENQ` fica sem resposta, mas também não vira impressão na lista.
 - Os pedidos de 1 e 2 bytes (`ENQ`, `GS ENQ`, `ESC 0xC7`...) só são respondidos quando chegam sozinhos, sem impressão junto, porque esses bytes aparecem soltos no meio de imagens. É assim que o ACBr manda.
 - Na lista de **Comandos**, esses pedidos aparecem com o nome e o que perguntam, por exemplo `GS 0xF8 1  pedido de status estendido`, em vez de comando não reconhecido.
 

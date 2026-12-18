@@ -1020,10 +1020,10 @@ namespace VisualizadorEscPos
                 case 68: nome = "EAN-8"; barras = CodigoBarras.Ean8(digitos, out legenda); break;
                 case 70: nome = "ITF"; barras = CodigoBarras.Itf25(digitos, out legenda); break;
                 case 73: nome = "CODE128"; barras = CodigoBarras.Code128(dados, out legenda); break;
-                case 66: nome = "UPC-E"; barras = null; legenda = null; break;
-                case 69: nome = "CODE39"; barras = null; legenda = null; break;
-                case 71: nome = "CODABAR"; barras = null; legenda = null; break;
-                case 72: nome = "CODE93"; barras = null; legenda = null; break;
+                case 66: nome = "UPC-E"; barras = CodigoBarras.UpcE(digitos, out legenda); break;
+                case 69: nome = "CODE39"; barras = CodigoBarras.Code39(dados, out legenda); break;
+                case 71: nome = "CODABAR"; barras = CodigoBarras.Codabar(dados, out legenda); break;
+                case 72: nome = "CODE93"; barras = CodigoBarras.Code93(dados, out legenda); break;
                 default: nome = "tipo " + tipo; barras = null; legenda = null; break;
             }
 

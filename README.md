@@ -125,11 +125,16 @@ Negrito, altura e largura dupla, sublinhado, itálico, condensado, impressão in
 
 Desenhados de verdade, legíveis por leitor de código de barras:
 
-- **Códigos de barras**: CODE128, EAN-13, EAN-8, UPC-A e ITF, com o número embaixo ou em cima conforme `GS H`, e a largura e altura de `GS w` e `GS h`.
+- **Códigos de barras**: CODE128, EAN-13, EAN-8, UPC-A, UPC-E, ITF, CODE39, CODE93 e CODABAR, com o número embaixo ou em cima conforme `GS H`, e a largura e altura de `GS w` e `GS h`.
+  - **CODE39**: o `*` de início e fim é colocado pelo programa quando não vem nos dados, e aparece no texto do código, como na impressora.
+  - **CODE93**: aceita qualquer caractere de 0 a 127 (minúsculas e controles usam os caracteres de troca) e calcula os dois dígitos verificadores.
+  - **CODABAR**: os dados devem começar e terminar com A, B, C ou D (minúsculas também valem); sem nenhum dos dois, usa A nas duas pontas.
+  - **UPC-E**: aceita 6, 7 ou 8 dígitos (com o sistema numérico 0 ou 1 e o verificador), ou os 11 ou 12 dígitos do UPC-A quando ele pode ser comprimido. Sem o verificador, ele é calculado.
+  - Dados que a impressora recusaria (um caractere fora da tabela, por exemplo) continuam aparecendo como aviso no lugar.
 - **QR code**: nos comandos da Epson (`GS ( k`), da Bematech (`GS k Q`), da Elgin (`GS k 11`) e da Daruma (`ESC 0x81`), respeitando o tamanho do módulo e o nível de correção.
 - **Imagens**: raster (`GS v 0`) e em colunas (`ESC *`), como o logotipo enviado pelo ACBr.
 
-CODE39, CODE93, CODABAR e UPC-E, o logotipo gravado na memória da impressora, o bipe e a gaveta aparecem como um aviso no lugar. Os comandos de cada modelo seguem os do ACBr (`ACBrEscPosEpson`, `ACBrEscBematech`, `ACBrEscElgin`, `ACBrEscDaruma`).
+O logotipo gravado na memória da impressora, o bipe e a gaveta aparecem como um aviso no lugar. Os comandos de cada modelo seguem os do ACBr (`ACBrEscPosEpson`, `ACBrEscBematech`, `ACBrEscElgin`, `ACBrEscDaruma`).
 
 ## Compilar
 

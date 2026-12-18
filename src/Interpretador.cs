@@ -53,6 +53,7 @@ namespace VisualizadorEscPos
         public int Primeiro = -1;
         public int Ultimo = -1;
         public int OrigemAlinhamento = -1;
+        public int Espaco;  // só na comparação: espaço vazio com esta altura, no lugar de linhas do outro lado
 
         public bool Vazia { get { return Trechos.Count == 0; } }
 

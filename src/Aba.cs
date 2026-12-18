@@ -27,6 +27,8 @@ namespace VisualizadorEscPos
         public virtual bool PermiteAcompanhar { get { return false; } }
         public virtual string PastaInicial { get { return null; } }
         public virtual string NomeSugerido { get { return "impressao"; } }
+        // A impressão que está na tela, para comparar com outra; null se não há nenhuma.
+        public virtual LadoComparacao LadoAtual { get { return null; } }
 
         public event EventHandler SituacaoMudou;
         public event EventHandler TituloMudou;

@@ -35,6 +35,7 @@ namespace VisualizadorEscPos
         }
 
         public string Pasta { get { return pasta; } }
+        public static string PastaRaiz { get { return raiz; } }
 
         public static bool Ligado
         {

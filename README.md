@@ -25,6 +25,17 @@ Com a lista de **Comandos** aberta, a prévia e a lista ficam ligadas. Serve par
 - Clicar fora do papel limpa a marcação. A marcação não sai no PNG nem no PDF.
 - Funciona igual nas abas de arquivo e nas abas Rede.
 
+### Comparar duas impressões
+
+O botão **Comparar** abre uma janela com duas impressões lado a lado, rolando juntas, com o que mudou destacado. Serve para ver o que mudou num cupom depois de um ajuste no Lógica ou no ACBr.
+
+- **Numa aba Rede**: clique com o botão direito numa impressão e escolha **Comparar com a anterior**. Para comparar duas quaisquer, selecione as duas com Ctrl + clique e escolha **Comparar as duas selecionadas** (ou clique em **Comparar** na barra).
+- **Com arquivos**: clique em **Comparar** e escolha um arquivo para comparar com a impressão aberta, ou escolha dois arquivos de uma vez (Ctrl + clique) para comparar os dois. O arquivo gravado antes fica na esquerda.
+- A mais antiga fica na esquerda. As linhas que mudaram ficam marcadas em vermelho na esquerda e em verde na direita. Onde um lado tem linhas que o outro não tem, o outro mostra um espaço listrado, para o resto continuar alinhado.
+- Duas linhas contam como iguais quando saem iguais no papel: mesmo texto, negrito, tamanho, alinhamento e, nos códigos de barras e imagens, os mesmos pontos.
+- **Próxima** e **Anterior** (F8 e Shift+F8) pulam de uma diferença para outra. O zoom funciona como na janela principal (Ctrl + roda do mouse). Esc fecha.
+- Cada lado usa o modelo e as colunas da sua aba, ou os lembrados para o arquivo. Se os dois lados estiverem diferentes nisso, a janela avisa.
+
 ### Salvar a prévia
 
 O ícone de disquete salva a impressão da aba aberta. No campo **Tipo** do Windows escolha o formato; o programa lembra o último usado.

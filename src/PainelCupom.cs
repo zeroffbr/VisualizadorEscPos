@@ -20,6 +20,7 @@ namespace VisualizadorEscPos
         int[] topos;
         int alturaLinhas;
         bool[] destacadas;
+        Color corDestaque = Tema.Acento;
         int colunas = 48;
         float zoom = 1f;
         readonly Font fonteNormal = new Font("Consolas", 20f, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -61,6 +62,12 @@ namespace VisualizadorEscPos
 
         public void Destacar(ICollection<int> indices)
         {
+            Destacar(indices, Tema.Acento);
+        }
+
+        public void Destacar(ICollection<int> indices, Color cor)
+        {
+            corDestaque = cor;
             destacadas = null;
             if (linhas != null && indices != null && indices.Count > 0)
             {
@@ -116,8 +123,9 @@ namespace VisualizadorEscPos
             }
         }
 
-        static int AlturaDe(Linha l)
+        public static int AlturaDe(Linha l)
         {
+            if (l.Espaco > 0) return l.Espaco;
             if (l.Tipo == TipoLinha.Corte) return AlturaCorte;
             if (l.Tipo == TipoLinha.Aviso) return AlturaAviso;
             if (l.Tipo == TipoLinha.Imagem) return l.Imagem.GetLength(1);
@@ -260,7 +268,9 @@ namespace VisualizadorEscPos
                 }
                 if (comDestaque && destacadas != null && destacadas[i])
                     DesenharDestaque(g, x0, y, altura);
-                if (l.Tipo == TipoLinha.Corte)
+                if (l.Espaco > 0)
+                    DesenharEspaco(g, x0, y, altura);
+                else if (l.Tipo == TipoLinha.Corte)
                     DesenharCorte(g, x0, y, l.Aviso);
                 else if (l.Tipo == TipoLinha.Aviso)
                     DesenharAviso(g, esquerda, y, areaUtil, l);
@@ -274,10 +284,17 @@ namespace VisualizadorEscPos
 
         void DesenharDestaque(Graphics g, float x0, float y, int altura)
         {
-            using (SolidBrush fundo = new SolidBrush(Color.FromArgb(70, Tema.Acento)))
+            using (SolidBrush fundo = new SolidBrush(Color.FromArgb(70, corDestaque)))
                 g.FillRectangle(fundo, x0, y, LarguraPapel, altura);
-            using (SolidBrush barra = new SolidBrush(Tema.Acento))
+            using (SolidBrush barra = new SolidBrush(corDestaque))
                 g.FillRectangle(barra, x0, y, 4, altura);
+        }
+
+        // Lugar onde o outro lado da comparação tem linhas que este não tem.
+        void DesenharEspaco(Graphics g, float x0, float y, int altura)
+        {
+            using (HatchBrush hachura = new HatchBrush(HatchStyle.WideDownwardDiagonal, Color.FromArgb(228, 231, 236), Color.White))
+                g.FillRectangle(hachura, x0 + Margem, y, LarguraPapel - Margem * 2, altura);
         }
 
         static GraphicsPath ContornoPapel(float x, float y, float largura, float altura)

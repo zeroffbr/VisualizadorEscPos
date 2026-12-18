@@ -13,6 +13,7 @@ namespace VisualizadorEscPos
         readonly ToolStripButton botaoImagem = new ToolStripButton("Salvar");
         readonly ToolStripButton botaoAcompanhar = new ToolStripButton("Atualizar sozinho");
         readonly ToolStripButton botaoRede = new ToolStripButton("Rede");
+        readonly ToolStripButton botaoComparar = new ToolStripButton("Comparar");
         readonly ToolStripDropDownButton botaoAvisos = new ToolStripDropDownButton("Avisos");
         readonly ToolStripButton botaoImpressao = new ToolStripButton("Impressão");
         readonly ToolStripButton botaoComandos = new ToolStripButton("Comandos");
@@ -50,11 +51,13 @@ namespace VisualizadorEscPos
             SoIcone(botaoImagem);
             Botao(botaoAcompanhar, '\uE895', "Recarrega quando o arquivo for regravado por uma nova impressão");
             Botao(botaoRede, '\uE968', "Nova impressora de rede: recebe as impressões por TCP, sem precisar de arquivo. Abra uma aba para cada porta (9100, 9101...)");
+            Botao(botaoComparar, '\uE89A', "Comparar duas impressões lado a lado, com o que mudou destacado. Numa aba Rede, selecione duas impressões com Ctrl + clique; senão, escolha um arquivo para comparar com a impressão aberta, ou dois arquivos");
             Botao(botaoImpressao, '\uE749', "Ver a prévia da impressão");
             Botao(botaoComandos, '\uE8FD', "Ver ao lado da prévia cada comando com a posição, os bytes e o significado. Clique numa linha do cupom para ver os comandos dela, ou num comando para ver as linhas");
 
             botaoAbrir.Click += delegate { EscolherArquivo(); };
             botaoRede.Click += delegate { AbrirRede(); };
+            botaoComparar.Click += delegate { Comparar(); };
             botaoRecarregar.Click += delegate { if (Ativa != null) Ativa.Carregar(); };
             botaoImagem.Click += delegate { SalvarImagem(); };
             botaoAcompanhar.CheckOnClick = true;
@@ -119,6 +122,7 @@ namespace VisualizadorEscPos
             barra.Items.Add(botaoAcompanhar);
             barra.Items.Add(botaoRede);
             barra.Items.Add(botaoAvisos);
+            barra.Items.Add(botaoComparar);
             barra.Items.Add(new ToolStripSeparator());
             barra.Items.Add(new ToolStripLabel("Modelo"));
             barra.Items.Add(comboModelo);
@@ -511,6 +515,98 @@ namespace VisualizadorEscPos
 
             Text = aba.Titulo + " - Visualizador ESC/POS";
             rotuloStatus.Text = aba.Situacao;
+        }
+
+        void Comparar()
+        {
+            Aba aba = Ativa;
+            AbaRede rede = aba as AbaRede;
+            if (rede != null && rede.QuantidadeSelecionadas == 2)
+            {
+                rede.CompararSelecionadas();
+                return;
+            }
+            LadoComparacao atual = aba != null ? aba.LadoAtual : null;
+            using (OpenFileDialog dialogo = new OpenFileDialog())
+            {
+                dialogo.Title = atual != null
+                    ? "Comparar " + atual.Titulo + " com qual arquivo? (ou escolha dois arquivos)"
+                    : "Escolha os dois arquivos para comparar";
+                dialogo.Filter = "Impressão ESC/POS (*.prn;*.txt;*.bin)|*.prn;*.txt;*.bin|Todos os arquivos (*.*)|*.*";
+                dialogo.Multiselect = true;
+                if (aba != null && aba.PastaInicial != null)
+                    dialogo.InitialDirectory = aba.PastaInicial;
+                else if (Directory.Exists(Historico.PastaRaiz))
+                    dialogo.InitialDirectory = Historico.PastaRaiz;
+                if (dialogo.ShowDialog(this) != DialogResult.OK)
+                    return;
+
+                string[] nomes = dialogo.FileNames;
+                LadoComparacao esquerda, direita;
+                if (nomes.Length >= 2)
+                {
+                    // O arquivo gravado antes fica na esquerda.
+                    string a = nomes[0], b = nomes[1];
+                    if (File.GetLastWriteTime(b) < File.GetLastWriteTime(a))
+                    {
+                        string troca = a; a = b; b = troca;
+                    }
+                    esquerda = LadoDoArquivo(a, null);
+                    if (esquerda == null)
+                        return;
+                    direita = LadoDoArquivo(b, esquerda);
+                }
+                else
+                {
+                    if (atual == null)
+                    {
+                        MessageBox.Show(this, "Escolha dois arquivos de uma vez (com Ctrl + clique), ou abra uma impressão antes para comparar com ela.",
+                            "Comparar impressões", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+                    esquerda = atual;
+                    direita = LadoDoArquivo(nomes[0], atual);
+                }
+                if (direita != null)
+                    FormComparacao.Abrir(this, esquerda, direita, ZoomEscolhido);
+            }
+        }
+
+        // Usa o modelo e as colunas lembrados para o arquivo; sem isso, os do outro lado
+        // da comparação ou, se não houver, os da barra.
+        LadoComparacao LadoDoArquivo(string arquivo, LadoComparacao referencia)
+        {
+            string caminho = Path.GetFullPath(arquivo);
+            LadoComparacao lado = new LadoComparacao();
+            lado.Titulo = Path.GetFileName(caminho);
+            try
+            {
+                lado.Dados = LadoComparacao.LerArquivo(caminho);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Não foi possível ler " + caminho + ".\n\n" + ex.Message,
+                    "Comparar impressões", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return null;
+            }
+            Modelo modelo;
+            int colunas;
+            if (FormatoArquivos.Procurar(caminho, out modelo, out colunas) && comboColunas.Items.Contains(colunas.ToString()))
+            {
+                lado.Modelo = modelo;
+                lado.Colunas = colunas;
+            }
+            else if (referencia != null)
+            {
+                lado.Modelo = referencia.Modelo;
+                lado.Colunas = referencia.Colunas;
+            }
+            else
+            {
+                lado.Modelo = (Modelo)comboModelo.SelectedIndex;
+                lado.Colunas = ColunasEscolhidas;
+            }
+            return lado;
         }
 
         void SalvarImagem()

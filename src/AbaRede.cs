@@ -206,7 +206,7 @@ namespace VisualizadorEscPos
             lista.View = View.Details;
             lista.FullRowSelect = true;
             lista.HideSelection = false;
-            lista.MultiSelect = false;
+            lista.MultiSelect = true;
             lista.BorderStyle = BorderStyle.None;
             lista.Columns.Add("#", 44);
             lista.Columns.Add("Hora", 90);
@@ -218,10 +218,23 @@ namespace VisualizadorEscPos
 
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Renderer = new RenderizadorModerno();
-            menu.Items.Add("Salvar como .prn...", null, delegate { SalvarTrabalho(); });
-            menu.Items.Add("Repassar de novo", null, delegate { RepassarSelecionado(); });
-            menu.Items.Add("Apagar", null, delegate { ApagarSelecionado(); });
+            ToolStripItem itemComparar = menu.Items.Add("Comparar com a anterior", null, delegate { CompararSelecionadas(); });
             menu.Items.Add(new ToolStripSeparator());
+            ToolStripItem itemSalvar = menu.Items.Add("Salvar como .prn...", null, delegate { SalvarTrabalho(); });
+            ToolStripItem itemRepassar = menu.Items.Add("Repassar de novo", null, delegate { RepassarSelecionado(); });
+            ToolStripItem itemApagar = menu.Items.Add("Apagar", null, delegate { ApagarSelecionado(); });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Opening += delegate
+            {
+                int n = lista.SelectedItems.Count;
+                itemComparar.Text = n == 2 ? "Comparar as duas selecionadas" : "Comparar com a anterior";
+                itemComparar.Enabled = n == 2 || (n == 1 && Anterior(lista.SelectedItems[0]) != null);
+                itemComparar.ToolTipText = "Para comparar duas quaisquer, selecione as duas com Ctrl + clique";
+                itemSalvar.Enabled = n == 1;
+                itemRepassar.Enabled = n == 1;
+                itemApagar.Enabled = n > 0;
+                itemApagar.Text = n > 1 ? "Apagar as " + n : "Apagar";
+            };
             menu.Items.Add("Limpar histórico", null, delegate { LimparTudo(); });
             menu.Items.Add(MenuHistorico());
             lista.ContextMenuStrip = menu;
@@ -648,7 +661,70 @@ namespace VisualizadorEscPos
 
         Trabalho Selecionado
         {
-            get { return lista.SelectedItems.Count > 0 ? (Trabalho)lista.SelectedItems[0].Tag : null; }
+            get
+            {
+                ListViewItem focado = lista.FocusedItem;
+                if (focado != null && focado.Selected)
+                    return (Trabalho)focado.Tag;
+                return lista.SelectedItems.Count > 0 ? (Trabalho)lista.SelectedItems[0].Tag : null;
+            }
+        }
+
+        public int QuantidadeSelecionadas { get { return lista.SelectedItems.Count; } }
+
+        public override LadoComparacao LadoAtual
+        {
+            get
+            {
+                Trabalho t = Selecionado;
+                return t == null ? null : Lado(t);
+            }
+        }
+
+        LadoComparacao Lado(Trabalho t)
+        {
+            LadoComparacao lado = new LadoComparacao();
+            lado.Titulo = Nome + "  #" + t.Numero + "  "
+                + (t.Hora.Date == DateTime.Today ? t.Hora.ToString("HH:mm:ss") : t.Hora.ToString("dd/MM HH:mm:ss"));
+            lado.Dados = t.Dados;
+            lado.Colunas = Colunas;
+            lado.Modelo = Modelo;
+            return lado;
+        }
+
+        // A impressão recebida logo antes (a de baixo na lista, que tem a mais nova em cima).
+        ListViewItem Anterior(ListViewItem item)
+        {
+            return item.Index + 1 < lista.Items.Count ? lista.Items[item.Index + 1] : null;
+        }
+
+        // Com duas selecionadas, compara as duas; com uma, compara com a anterior.
+        // A mais antiga fica na esquerda.
+        public void CompararSelecionadas()
+        {
+            ListViewItem antiga, nova;
+            if (lista.SelectedItems.Count == 2)
+            {
+                ListViewItem x = lista.SelectedItems[0], y = lista.SelectedItems[1];
+                antiga = x.Index > y.Index ? x : y;
+                nova = x.Index > y.Index ? y : x;
+            }
+            else if (lista.SelectedItems.Count == 1)
+            {
+                nova = lista.SelectedItems[0];
+                antiga = Anterior(nova);
+                if (antiga == null)
+                {
+                    DefinirSituacao("Não há impressão anterior à #" + ((Trabalho)nova.Tag).Numero + " para comparar");
+                    return;
+                }
+            }
+            else
+            {
+                DefinirSituacao("Selecione duas impressões com Ctrl + clique para comparar");
+                return;
+            }
+            FormComparacao.Abrir(FindForm(), Lado((Trabalho)antiga.Tag), Lado((Trabalho)nova.Tag), Zoom);
         }
 
         public override void Carregar()
@@ -915,11 +991,17 @@ namespace VisualizadorEscPos
         {
             if (lista.SelectedItems.Count == 0)
                 return;
-            ListViewItem item = lista.SelectedItems[0];
-            int indice = item.Index;
-            trabalhos.Remove((Trabalho)item.Tag);
-            historico.Apagar((Trabalho)item.Tag);
-            lista.Items.Remove(item);
+            ListViewItem[] itens = new ListViewItem[lista.SelectedItems.Count];
+            lista.SelectedItems.CopyTo(itens, 0);
+            int indice = itens[0].Index;
+            lista.BeginUpdate();
+            foreach (ListViewItem item in itens)
+            {
+                trabalhos.Remove((Trabalho)item.Tag);
+                historico.Apagar((Trabalho)item.Tag);
+                lista.Items.Remove(item);
+            }
+            lista.EndUpdate();
             if (lista.Items.Count > 0)
                 lista.Items[Math.Min(indice, lista.Items.Count - 1)].Selected = true;
             else

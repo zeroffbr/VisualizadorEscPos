@@ -20,6 +20,7 @@ namespace VisualizadorEscPos
         readonly ToolStripComboBox comboModelo = new ToolStripComboBox();
         readonly ToolStripComboBox comboColunas = new ToolStripComboBox();
         readonly ToolStripDropDownButton botaoZoom = new ToolStripDropDownButton("100%");
+        readonly ToolStripButton botaoTema = new ToolStripButton("Tema escuro");
         static readonly int[] Zooms = { 50, 75, 100, 125, 150, 200, 300 };
         int zoomAtual = 100;
         readonly FaixaAbas faixa = new FaixaAbas();
@@ -141,6 +142,15 @@ namespace VisualizadorEscPos
             vazio.BringToFront();
             vazio.Click += delegate { EscolherArquivo(); };
 
+            botaoTema.Alignment = ToolStripItemAlignment.Right;
+            botaoTema.Image = Tema.Icone('\uE708', Tema.TextoSuave, 14);
+            botaoTema.DisplayStyle = botaoTema.Image != null ? ToolStripItemDisplayStyle.ImageAndText : ToolStripItemDisplayStyle.Text;
+            botaoTema.ToolTipText = "Liga e desliga o tema escuro. A prévia continua em papel branco, como sai na impressora";
+            botaoTema.Margin = new Padding(0, 0, 8, 0);
+            botaoTema.CheckOnClick = true;
+            botaoTema.Checked = Tema.Escuro;
+            botaoTema.CheckedChanged += delegate { Tema.Escuro = botaoTema.Checked; };
+
             rotuloStatus.Spring = true;
             rotuloStatus.TextAlign = ContentAlignment.MiddleLeft;
             rotuloStatus.ForeColor = Tema.TextoSuave;
@@ -150,6 +160,7 @@ namespace VisualizadorEscPos
             status.Font = new Font("Segoe UI", 9f);
             status.Items.Add(rotuloStatus);
             status.Items.Add(botaoZoom);
+            status.Items.Add(botaoTema);
 
             Controls.Add(conteudo);
             Controls.Add(barra);
@@ -163,6 +174,7 @@ namespace VisualizadorEscPos
                 c.DragLeave += delegate { vazio.Arrastando = false; };
             }
 
+            Tema.Aplicar(this);
             Sincronizar();
             guardarRedes = arquivosIniciais != null;
             if (guardarRedes)
@@ -452,6 +464,7 @@ namespace VisualizadorEscPos
                 faixa.Invalidate();
             };
             conteudo.Controls.Add(aba);
+            Tema.Aplicar(aba);
             aba.BringToFront();
             faixa.Adicionar(aba);
         }

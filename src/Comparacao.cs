@@ -320,6 +320,7 @@ namespace VisualizadorEscPos
             int larguraIdeal = esquerda.LarguraIdeal + direita.LarguraIdeal + Vao + SystemInformation.VerticalScrollBarWidth + 20;
             Size = new Size(Math.Min(tela.Width, Math.Max(900, larguraIdeal)), Math.Min(tela.Height, 900));
 
+            Tema.Aplicar(this);
             Shown += delegate
             {
                 Ajustar();

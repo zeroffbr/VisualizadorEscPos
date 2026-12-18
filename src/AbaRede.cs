@@ -164,6 +164,7 @@ namespace VisualizadorEscPos
             rotuloRepassar.AutoSize = true;
             rotuloRepassar.ForeColor = Tema.Acento;
             comboRepassar.DropDownStyle = ComboBoxStyle.DropDownList;
+            comboRepassar.FlatStyle = FlatStyle.Flat;
             comboRepassar.Width = 230;
             comboRepassar.DropDown += delegate { PreencherRepasse(); };
             comboRepassar.SelectedIndexChanged += delegate { RepasseMudou(true); };
@@ -442,7 +443,7 @@ namespace VisualizadorEscPos
             checkRede.Enabled = !ligado;
             botaoLigar.Text = ligado ? "Desligar" : "Ligar";
             botaoLigar.BackColor = ligado ? Tema.Realce : Tema.Acento;
-            botaoLigar.ForeColor = ligado ? Tema.Texto : Color.White;
+            botaoLigar.ForeColor = ligado ? Tema.Texto : Tema.TextoNoAcento;
             rotuloDica.Text = PortaAcbr;
             dicas.SetToolTip(rotuloDica, "Porta que deve ser usada na impressora do Lógica");
             if (rotuloDica.Parent != null) rotuloDica.Parent.PerformLayout();

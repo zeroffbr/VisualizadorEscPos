@@ -44,6 +44,12 @@ O ícone de disquete salva a impressão da aba aberta. No campo **Tipo** do Wind
 - **PDF**: o cupom com a mesma aparência da prévia (negrito, tamanhos, códigos de barras, QR code e imagens), no papel branco, com uns 76 mm de largura para 48 colunas. Cada cupom vira uma página da altura dele: a página quebra depois de cada corte, então uma aba Rede com várias impressões gera uma página por via. Um cupom muito comprido (mais de uns 75 cm) continua na página seguinte. O PDF guarda a imagem do cupom, então o texto não dá para selecionar nem pesquisar; para isso use o texto.
 - **Texto** (`.txt`): as linhas como saem no papel, em UTF-8, com o alinhamento feito com espaços. Negrito, sublinhado e tamanhos não aparecem. Códigos de barras, QR codes e imagens viram uma marcação no lugar, com o conteúdo: `[código de barras EAN-13: 7891234567895]`, `[QR code: https://...]`, `[imagem 384 x 120 pontos]`. O corte aparece como `----- corte total -----`.
 
+### Tema escuro
+
+O botão **Tema escuro**, no canto direito da barra de baixo (ao lado do zoom), liga e desliga o tema escuro na hora, em todas as janelas abertas, inclusive a de comparação. A escolha fica guardada para a próxima vez que o programa abrir.
+
+A prévia continua em papel branco no tema escuro, para ficar igual ao que sai na impressora. Os destaques em cima do papel (comparação e ligação comando-linha) usam as mesmas cores do tema claro. O PNG, o PDF e o texto salvos saem iguais nos dois temas. As janelas do próprio Windows (abrir, salvar e mensagens) seguem o tema do Windows. A barra de título, as barras de rolagem e o cabeçalho das listas só ficam escuros no Windows 10 de 2019 em diante.
+
 ## Impressora de rede
 
 O botão **Rede** abre uma aba que funciona como uma impressora térmica de rede, sem precisar de arquivo. Cada clique abre mais uma aba, e cada aba recebe numa porta própria. Assim dá para ter uma aba para cada impressora do Lógica e ver cada via no lugar certo.

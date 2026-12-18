@@ -162,7 +162,8 @@ namespace VisualizadorEscPos
             Bitmap imagem = new Bitmap(tamanho.Width, tamanho.Height);
             using (Graphics g = Graphics.FromImage(imagem))
             {
-                g.Clear(BackColor);
+                // O PNG sai sempre com o fundo do tema claro, como antes.
+                g.Clear(Tema.Clara.Fundo);
                 Desenhar(g, zoom, EsquerdaPapel(tamanho.Width), Topo, false, true);
             }
             return imagem;
@@ -284,9 +285,10 @@ namespace VisualizadorEscPos
 
         void DesenharDestaque(Graphics g, float x0, float y, int altura)
         {
-            using (SolidBrush fundo = new SolidBrush(Color.FromArgb(70, corDestaque)))
+            Color cor = Tema.NoPapel(corDestaque);
+            using (SolidBrush fundo = new SolidBrush(Color.FromArgb(70, cor)))
                 g.FillRectangle(fundo, x0, y, LarguraPapel, altura);
-            using (SolidBrush barra = new SolidBrush(corDestaque))
+            using (SolidBrush barra = new SolidBrush(cor))
                 g.FillRectangle(barra, x0, y, 4, altura);
         }
 

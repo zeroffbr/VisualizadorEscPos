@@ -126,7 +126,7 @@ namespace VisualizadorEscPos
                 if (ativa || hover)
                 {
                     using (GraphicsPath caminho = TopoArredondado(r, 8))
-                    using (SolidBrush fundo = new SolidBrush(ativa ? Tema.Superficie : Color.FromArgb(226, 229, 235)))
+                    using (SolidBrush fundo = new SolidBrush(ativa ? Tema.Superficie : Tema.AbaSobMouse))
                         g.FillPath(fundo, caminho);
                 }
                 if (ativa)

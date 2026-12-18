@@ -10,6 +10,7 @@ namespace VisualizadorEscPos
         readonly Timer atraso = new Timer();
         int tentativas;
         bool acompanhar = true;
+        byte[] ultimos;
 
         public readonly string Caminho;
 
@@ -42,7 +43,22 @@ namespace VisualizadorEscPos
         public override char Glifo { get { return ''; } }
         public override bool PermiteAcompanhar { get { return true; } }
         public override string PastaInicial { get { return Path.GetDirectoryName(Caminho); } }
-        public override string NomeImagem { get { return Path.GetFileNameWithoutExtension(Caminho) + ".png"; } }
+        public override string NomeSugerido { get { return Path.GetFileNameWithoutExtension(Caminho); } }
+
+        public override LadoComparacao LadoAtual
+        {
+            get
+            {
+                if (ultimos == null)
+                    return null;
+                LadoComparacao lado = new LadoComparacao();
+                lado.Titulo = Path.GetFileName(Caminho);
+                lado.Dados = ultimos;
+                lado.Colunas = Colunas;
+                lado.Modelo = Modelo;
+                return lado;
+            }
+        }
 
         public override bool Acompanhar
         {
@@ -106,10 +122,21 @@ namespace VisualizadorEscPos
                 return;
             }
 
+            ultimos = dados;
             int comandos = Visao.Exibir(dados, Colunas, Modelo, Zoom);
             Novidade = true;
             DefinirSituacao(Caminho + "  —  " + dados.Length + " bytes  —  " + comandos
-                + " comandos  —  lido às " + DateTime.Now.ToString("HH:mm:ss"));
+                + " comandos" + Sinais.Situacao(Visao.AbreGaveta, Visao.Bipa) + "  —  lido às " + DateTime.Now.ToString("HH:mm:ss"));
+        }
+
+        public override void Reinterpretar()
+        {
+            if (ultimos == null)
+            {
+                Carregar();
+                return;
+            }
+            Visao.Exibir(ultimos, Colunas, Modelo, Zoom);
         }
 
         protected override void Dispose(bool disposing)

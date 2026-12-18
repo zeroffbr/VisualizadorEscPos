@@ -43,9 +43,9 @@ namespace VisualizadorEscPos
 
             using (GraphicsPath caminho = Tema.Arredondado(caixa, 14))
             {
-                using (SolidBrush fundo = new SolidBrush(arrastando ? Tema.AcentoClaro : Color.FromArgb(246, 247, 249)))
+                using (SolidBrush fundo = new SolidBrush(arrastando ? Tema.AcentoClaro : Tema.ZonaFundo))
                     g.FillPath(fundo, caminho);
-                using (Pen caneta = new Pen(arrastando ? Tema.Acento : Color.FromArgb(196, 201, 210), 2f))
+                using (Pen caneta = new Pen(arrastando ? Tema.Acento : Tema.ZonaBorda, 2f))
                 {
                     caneta.DashStyle = DashStyle.Dash;
                     g.DrawPath(caneta, caminho);

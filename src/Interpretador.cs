@@ -33,6 +33,7 @@ namespace VisualizadorEscPos
     {
         public StringBuilder Texto = new StringBuilder();
         public Estilo Estilo;
+        public int[] Origens;
     }
 
     enum TipoLinha { Texto, Corte, Aviso, Imagem }
@@ -45,11 +46,35 @@ namespace VisualizadorEscPos
         public string Aviso;
         public int Pontos;
         public bool[,] Imagem;
+        public string Descricao;
         public int Recuo;
         public int LarguraReferencia;
         public object Cache;
+        public int Primeiro = -1;
+        public int Ultimo = -1;
+        public int OrigemAlinhamento = -1;
+        public int Espaco;  // só na comparação: espaço vazio com esta altura, no lugar de linhas do outro lado
+        public string Logo;      // logotipo da memória da impressora: chave usada em Logos (ex. "fs1")
+        public string LogoNome;  // nome para mostrar, ex. "logotipo 1"
+        public bool AbreGaveta, Bipa;  // aviso de gaveta ou bipe (não conta como conteúdo de uma via)
 
         public bool Vazia { get { return Trechos.Count == 0; } }
+
+        public List<int> Origem()
+        {
+            List<int> r = new List<int>();
+            for (int i = Primeiro; i <= Ultimo && i >= 0; i++)
+                r.Add(i);
+            if (OrigemAlinhamento >= 0 && !r.Contains(OrigemAlinhamento))
+                r.Add(OrigemAlinhamento);
+            foreach (Trecho t in Trechos)
+                if (t.Origens != null)
+                    foreach (int o in t.Origens)
+                        if (!r.Contains(o))
+                            r.Add(o);
+            r.Sort();
+            return r;
+        }
 
         public int AlturaPontos
         {
@@ -78,6 +103,11 @@ namespace VisualizadorEscPos
 
         readonly byte[] d;
         int p;
+        readonly int fimVia;
+        // Só uma via de uma impressão com cortes: os bytes antes de inicio são lidos
+        // sem gerar linhas nem comandos, para a via começar com a página de código,
+        // o alinhamento e o estilo que a impressora teria nesse ponto.
+        int inicioVia;
         readonly Modelo modelo;
         bool utf8;
         readonly int larguraPapel;
@@ -97,13 +127,32 @@ namespace VisualizadorEscPos
         byte[] bytesQr;
         bool engolirAvanco;
         int inicioTexto;
+        int emCurso;
+        int ultimoGuardado = -1;
+        int origemAlinhamento = -1;
+        bool hri;
+        int oNegrito = -1, oSublinhado = -1, oInvertido = -1, oFonteB = -1, oItalico = -1, oLargura = -1, oAltura = -1;
 
         public readonly List<Linha> Linhas = new List<Linha>();
         public readonly List<Comando> Comandos = new List<Comando>();
+        // A impressão manda abrir a gaveta ou bipar (qualquer modelo; ver Gaveta e Bipe).
+        public bool AbreGaveta;
+        public bool Bipa;
+        // Cada corte: posição logo depois do comando nos bytes e índice da linha de corte em Linhas.
+        public readonly List<int> FimDosCortes = new List<int>();
+        public readonly List<int> LinhasDeCorte = new List<int>();
 
         public InterpretadorEscPos(byte[] dados, int colunas, Modelo modeloImpressora)
+            : this(dados, colunas, modeloImpressora, 0, 0)
+        {
+        }
+
+        // inicio e fim limitam a uma via (fim 0 = até o fim dos bytes).
+        public InterpretadorEscPos(byte[] dados, int colunas, Modelo modeloImpressora, int inicio, int fim)
         {
             d = dados;
+            fimVia = fim > 0 && fim < dados.Length ? fim : dados.Length;
+            inicioVia = Math.Max(0, Math.Min(inicio, fimVia));
             modelo = modeloImpressora;
             larguraPapel = colunas * 12;
             estilo = new Estilo();
@@ -117,28 +166,122 @@ namespace VisualizadorEscPos
 
         public void Interpretar()
         {
-            while (p < d.Length)
+            while (p < fimVia)
             {
                 int ini = p;
+                if (inicioVia > 0 && ini >= inicioVia)
+                    ComecarVia();
                 byte b = d[p++];
-                if (b == 0x1B) Esc(ini);
-                else if (b == 0x1D) Gs(ini);
-                else if (b == 0x1C) Fs(ini);
-                else if (b == 0x10) Dle(ini);
-                else if (b == 0x0A) { AvancarLinha(); Registrar(ini, "LF  avança uma linha"); }
-                else if (b == 0x0D) Registrar(ini, "CR  retorno de carro (ignorado)");
-                else if (b == 0x09) { Registrar(ini, "HT  tabulação"); Tabular(); }
-                else if (b == 0x0C) { NovaLinha(); Registrar(ini, "FF  fim de página"); }
-                else if (b == 0x0F) { estilo.FonteB = true; Registrar(ini, "SI  condensado ligado"); }
-                else if (b == 0x12) { estilo.FonteB = false; Registrar(ini, "DC2  condensado desligado"); }
-                else if (b == 0x14 && modelo == Modelo.Daruma) { estilo.FonteB = false; Registrar(ini, "DC4  fonte A (normal)"); }
-                else if (b < 0x20) Registrar(ini, "Controle 0x" + b.ToString("X2") + " (ignorado)");
+                emCurso = Comandos.Count + (textoPendente.Length > 0 ? 1 : 0);
+                if (b < 0x20)
+                {
+                    Estilo antes = estilo.Copia();
+                    Controle(ini, b);
+                    MarcarOrigens(antes);
+                }
                 else if (utf8 && b >= 0x80) Caractere(ini, LerUtf8(b));
                 else Caractere(ini, tabela[b]);
             }
             FecharTexto();
             if (!atual.Vazia)
-                Linhas.Add(atual);
+                Guardar(atual);
+        }
+
+        // Chegou ao começo da via: esquece o que as vias anteriores desenharam,
+        // mas mantém o estado da impressora (tabela, estilo, alinhamento, códigos de barras).
+        void ComecarVia()
+        {
+            inicioVia = 0;
+            FecharTexto();
+            Linhas.Clear();
+            Comandos.Clear();
+            FimDosCortes.Clear();
+            LinhasDeCorte.Clear();
+            AbreGaveta = false;
+            Bipa = false;
+            ultimoGuardado = -1;
+            origemAlinhamento = -1;
+            oNegrito = oSublinhado = oInvertido = oFonteB = oItalico = oLargura = oAltura = -1;
+            if (atual.Vazia)
+            {
+                atual.Primeiro = -1;
+                atual.Ultimo = -1;
+                atual.OrigemAlinhamento = -1;
+            }
+            else
+                atual = new Linha();
+        }
+
+        void Controle(int ini, byte b)
+        {
+            if (b == 0x1B) Esc(ini);
+            else if (b == 0x1D) Gs(ini);
+            else if (b == 0x1C) Fs(ini);
+            else if (b == 0x10) Dle(ini);
+            else if (b == 0x0A) { AvancarLinha(); Registrar(ini, "LF  avança uma linha"); }
+            else if (b == 0x0D) Registrar(ini, "CR  retorno de carro (ignorado)");
+            else if (b == 0x09) { Registrar(ini, "HT  tabulação"); Tabular(); }
+            else if (b == 0x0C) { Avancar(); Registrar(ini, "FF  fim de página"); }
+            else if (b == 0x0F) { estilo.FonteB = true; Registrar(ini, "SI  condensado ligado"); }
+            else if (b == 0x12) { estilo.FonteB = false; Registrar(ini, "DC2  condensado desligado"); }
+            else if (b == 0x14 && modelo == Modelo.Daruma) { estilo.FonteB = false; Registrar(ini, "DC4  fonte A (normal)"); }
+            else if (b == 0x05) Registrar(ini, DescreverEnq());
+            else if (b == 0x07) { Bipe(); Registrar(ini, "BEL  bipe"); }
+            else Registrar(ini, "Controle 0x" + b.ToString("X2") + " (ignorado)");
+        }
+
+        void MarcarOrigens(Estilo antes)
+        {
+            if (estilo.Negrito != antes.Negrito) oNegrito = emCurso;
+            if (estilo.Sublinhado != antes.Sublinhado) oSublinhado = emCurso;
+            if (estilo.Invertido != antes.Invertido) oInvertido = emCurso;
+            if (estilo.FonteB != antes.FonteB) oFonteB = emCurso;
+            if (estilo.Italico != antes.Italico) oItalico = emCurso;
+            if (estilo.Largura != antes.Largura) oLargura = emCurso;
+            if (estilo.Altura != antes.Altura) oAltura = emCurso;
+        }
+
+        int[] OrigensDoEstilo()
+        {
+            if (hri)
+                return null;
+            List<int> r = new List<int>();
+            Origem(r, estilo.Negrito, oNegrito);
+            Origem(r, estilo.Sublinhado, oSublinhado);
+            Origem(r, estilo.Invertido, oInvertido);
+            Origem(r, estilo.FonteB, oFonteB);
+            Origem(r, estilo.Italico, oItalico);
+            Origem(r, estilo.Largura != 1, oLargura);
+            Origem(r, estilo.Altura != 1, oAltura);
+            return r.Count == 0 ? null : r.ToArray();
+        }
+
+        static void Origem(List<int> r, bool ativo, int comando)
+        {
+            if (ativo && comando >= 0 && !r.Contains(comando))
+                r.Add(comando);
+        }
+
+        void Tocar(Linha l)
+        {
+            if (l.Primeiro < 0)
+                l.Primeiro = emCurso;
+            l.Ultimo = Math.Max(l.Ultimo, emCurso);
+        }
+
+        void Alinhar(Linha l)
+        {
+            l.Alinhamento = alinhamento;
+            l.OrigemAlinhamento = alinhamento != 0 ? origemAlinhamento : -1;
+        }
+
+        void Guardar(Linha l)
+        {
+            if (l.Primeiro < 0)
+                Tocar(l);
+            l.Primeiro = Math.Max(0, Math.Min(l.Primeiro, ultimoGuardado + 1));
+            ultimoGuardado = Math.Max(ultimoGuardado, l.Ultimo);
+            Linhas.Add(l);
         }
 
         int A()
@@ -213,7 +356,8 @@ namespace VisualizadorEscPos
                 case 'a':
                     n = A() % 48;
                     alinhamento = n > 2 ? 0 : n;
-                    if (atual.Vazia) atual.Alinhamento = alinhamento;
+                    origemAlinhamento = emCurso;
+                    if (atual.Vazia) Alinhar(atual);
                     Registrar(ini, "ESC a " + n + "  alinhamento: " + (alinhamento == 1 ? "centro" : alinhamento == 2 ? "direita" : "esquerda"));
                     break;
                 case 't':
@@ -235,12 +379,12 @@ namespace VisualizadorEscPos
                     break;
                 case 'd':
                     n = A();
-                    for (int i = 0; i < n; i++) NovaLinha();
+                    for (int i = 0; i < n; i++) Avancar();
                     Registrar(ini, "ESC d " + n + "  avança " + n + " linha(s)");
                     break;
                 case 'J':
                     n = A();
-                    NovaLinha();
+                    Avancar();
                     Registrar(ini, "ESC J " + n + "  avança " + n + " pontos");
                     break;
                 case 'e':
@@ -248,9 +392,9 @@ namespace VisualizadorEscPos
                     Registrar(ini, "ESC e " + n + "  recua o papel (ignorado)");
                     break;
                 case 'p':
-                    A(); A(); A();
-                    Aviso("[abre a gaveta]");
-                    Registrar(ini, "ESC p  pulso para abrir a gaveta");
+                    n = A(); A(); A();
+                    Gaveta((n & 1) != 0 ? 2 : 1);
+                    Registrar(ini, "ESC p " + n + "  pulso para abrir a gaveta" + ((n & 1) != 0 ? " 2" : ""));
                     break;
                 case 'i':
                     Corte(true);
@@ -285,8 +429,9 @@ namespace VisualizadorEscPos
                     Registrar(ini, "ESC c  configuração de painel/sensor");
                     break;
                 case 'B':
-                    A(); A();
-                    Registrar(ini, "ESC B  bipe");
+                    n = A(); A();
+                    Bipe();
+                    Registrar(ini, "ESC B " + n + "  bipe" + (n > 1 ? " (" + n + " vezes)" : ""));
                     break;
                 case '$':
                     A(); A();
@@ -321,6 +466,24 @@ namespace VisualizadorEscPos
                     break;
                 case 'L':
                     Registrar(ini, "ESC L  modo página (não simulado)");
+                    break;
+                case (char)0xC7:
+                    Registrar(ini, "ESC 0xC7  pede a versão do firmware (Daruma)");
+                    break;
+                case (char)0xC3:
+                    Registrar(ini, "ESC 0xC3  pede o modelo da impressora (Daruma)");
+                    break;
+                case (char)0xE5:
+                    Registrar(ini, "ESC 0xE5  pede a configuração: guilhotina, colunas e página de código (Daruma)");
+                    break;
+                case '(':
+                    {
+                        int fn = A();
+                        Pular(A() + A() * 256);
+                        if (fn == 'A')
+                            Bipe();
+                        Registrar(ini, "ESC ( " + NomeByte((byte)fn) + (fn == 'A' ? "  bipe" : "  função estendida"));
+                    }
                     break;
                 default:
                     Registrar(ini, "ESC " + NomeByte(c) + "  comando não reconhecido");
@@ -388,12 +551,12 @@ namespace VisualizadorEscPos
                 case (byte)'v':
                     if (modelo == Modelo.Elgin) A();
                     A();
-                    Aviso("[abre a gaveta]");
+                    Gaveta(1);
                     Registrar(ini, "ESC v  abre a gaveta");
                     return true;
                 case 0x80:
                     A();
-                    Aviso("[abre a gaveta 2]");
+                    Gaveta(2);
                     Registrar(ini, "ESC 0x80  abre a gaveta 2");
                     return true;
                 case (byte)'(':
@@ -401,7 +564,7 @@ namespace VisualizadorEscPos
                         int fn = A();
                         Pular(A() + A() * 256);
                         if (fn == 'A')
-                            Aviso("[bipe]");
+                            Bipe();
                         Registrar(ini, "ESC ( " + NomeByte((byte)fn) + (fn == 'A' ? "  bipe" : "  função estendida"));
                     }
                     return true;
@@ -444,7 +607,8 @@ namespace VisualizadorEscPos
                 case (byte)'j':
                     n = A() % 48;
                     alinhamento = n > 2 ? 0 : n;
-                    if (atual.Vazia) atual.Alinhamento = alinhamento;
+                    origemAlinhamento = emCurso;
+                    if (atual.Vazia) Alinhar(atual);
                     Registrar(ini, "ESC j " + n + "  alinhamento: " + (alinhamento == 1 ? "centro" : alinhamento == 2 ? "direita" : "esquerda"));
                     return true;
                 case (byte)'m':
@@ -452,7 +616,7 @@ namespace VisualizadorEscPos
                     Registrar(ini, "ESC m  corte");
                     return true;
                 case (byte)'p':
-                    Aviso("[abre a gaveta]");
+                    Gaveta(1);
                     Registrar(ini, "ESC p  abre a gaveta");
                     return true;
                 case (byte)'b':
@@ -585,7 +749,7 @@ namespace VisualizadorEscPos
                             else
                                 Registrar(ini, "GS ( k  configuração do QR code");
                         }
-                        else
+                        else if (fn != 'L' || !GraficoDaMemoria(ini, "GS ( L", inicio, tamanho))
                             Registrar(ini, "GS ( " + NomeByte((byte)fn) + "  função estendida (" + tamanho + " bytes)");
                     }
                     break;
@@ -605,7 +769,10 @@ namespace VisualizadorEscPos
                         if (fn == 'L')
                         {
                             long tamanho = A() + ((long)A() << 8) + ((long)A() << 16) + ((long)A() << 24);
+                            int inicio = p;
                             Pular(tamanho);
+                            if (GraficoDaMemoria(ini, "GS 8 L", inicio, tamanho))
+                                break;
                         }
                         Aviso("[imagem]");
                         Registrar(ini, "GS 8  imagem");
@@ -637,9 +804,35 @@ namespace VisualizadorEscPos
                     break;
                 case (char)0xF9:
                     n = A();
-                    if (n == 32) A();
-                    else if (n == 39) A();
-                    Registrar(ini, "GS 0xF9  configuração da Bematech");
+                    if (n == 39)
+                    {
+                        int m = A();
+                        Registrar(ini, "GS 0xF9 ' " + m + "  pede " + InformacaoBematech(m) + " (Bematech)");
+                    }
+                    else if (n == 'C')
+                    {
+                        A();
+                        Registrar(ini, "GS 0xF9 C  pede o conjunto de comandos em uso, ESC/Bema ou ESC/POS (Bematech)");
+                    }
+                    else if (n == ')')
+                    {
+                        A();
+                        Registrar(ini, "GS 0xF9 )  imprime a configuração (Bematech)");
+                    }
+                    else
+                    {
+                        if (n == 32) A();
+                        Registrar(ini, "GS 0xF9  configuração da Bematech");
+                    }
+                    break;
+                case (char)0xF8:
+                    n = A();
+                    Registrar(ini, "GS 0xF8 " + NomeByte((byte)n) + (n == '1'
+                        ? "  pedido de status estendido: 5 bytes com papel, tampa, gaveta, guilhotina e erros (Bematech)"
+                        : "  pedido de status (Bematech)"));
+                    break;
+                case (char)0x05:
+                    Registrar(ini, "GS ENQ  pedido de status de papel, tampa e gaveta (Daruma)");
                     break;
                 case 'W':
                     A(); A();
@@ -670,11 +863,20 @@ namespace VisualizadorEscPos
                     Registrar(ini, "GS f " + n + "  fonte do texto do código de barras: " + (hriFonteB ? "B" : "A"));
                     break;
                 case 'b':
+                    n = A();
+                    Registrar(ini, "GS b " + n + "  suavização " + Ligado(n));
+                    break;
                 case 'a':
+                    n = A();
+                    Registrar(ini, "GS a " + n + "  status automático " + (n == 0 ? "desligado" : "ligado"));
+                    break;
                 case 'r':
+                    n = A();
+                    Registrar(ini, "GS r " + n + "  pede o status " + (n % 48 == 2 ? "da gaveta" : "do papel"));
+                    break;
                 case 'I':
                     n = A();
-                    Registrar(ini, "GS " + (char)c + " " + n + "  configuração (código de barras/status)");
+                    Registrar(ini, "GS I " + n + "  pede " + IdentificacaoEpson(n));
                     break;
                 default:
                     Registrar(ini, "GS " + NomeByte(c) + "  comando não reconhecido");
@@ -689,9 +891,14 @@ namespace VisualizadorEscPos
             switch ((char)c)
             {
                 case 'p':
-                    A(); A();
-                    Aviso("[logotipo gravado na impressora]");
-                    Registrar(ini, "FS p  imprime logotipo gravado");
+                    {
+                        int n = A();
+                        int m = A();
+                        int ex = (m & 1) != 0 ? 2 : 1;
+                        int ey = (m & 2) != 0 ? 2 : 1;
+                        LogoDaMemoria("fs" + n, "logotipo " + n, ex, ey);
+                        Registrar(ini, "FS p " + n + " " + m + "  imprime o logotipo " + n + " gravado na impressora" + DescreverEscala(ex, ey));
+                    }
                     break;
                 case '.':
                     Registrar(ini, "FS .  desliga o modo de caracteres orientais");
@@ -713,18 +920,120 @@ namespace VisualizadorEscPos
         {
             if (p >= d.Length) { Registrar(ini, "DLE incompleto no fim do arquivo"); return; }
             byte c = d[p++];
-            if (c == 0x04 || c == 0x05)
+            if (c == 0x04)
             {
-                A();
-                Registrar(ini, "DLE " + (c == 0x04 ? "EOT" : "ENQ") + "  pedido de status");
+                int n = A();
+                string[] tipos = { "da impressora", "off-line (tampa, papel parado)", "de erro", "do sensor de papel" };
+                Registrar(ini, "DLE EOT " + n + "  pedido de status " + (n >= 1 && n <= 4 ? tipos[n - 1] : "em tempo real"));
+            }
+            else if (c == 0x05)
+            {
+                int n = A();
+                Registrar(ini, "DLE ENQ " + n + "  pede para a impressora se recuperar de erro");
             }
             else if (c == 0x14)
             {
-                A(); A(); A();
-                Registrar(ini, "DLE DC4  comando em tempo real");
+                // DLE DC4 fn: 1 = pulso da gaveta (m t), 3 = bipe (a n r t1 t2),
+                // 2 = desligar (a b), 7 = status (m), 8 = limpar a memória (7 bytes).
+                int fn = A();
+                if (fn == 1)
+                {
+                    int m = A(); A();
+                    Gaveta((m & 1) != 0 ? 2 : 1);
+                    Registrar(ini, "DLE DC4 1  pulso em tempo real para abrir a gaveta" + ((m & 1) != 0 ? " 2" : ""));
+                }
+                else if (fn == 3)
+                {
+                    Pular(5);
+                    Bipe();
+                    Registrar(ini, "DLE DC4 3  bipe em tempo real");
+                }
+                else
+                {
+                    Pular(fn == 7 ? 1 : fn == 8 ? 7 : 2);
+                    Registrar(ini, "DLE DC4 " + fn + "  comando em tempo real");
+                }
             }
             else
                 Registrar(ini, "DLE " + NomeByte(c) + "  comando não reconhecido");
+        }
+
+        // GS ( L e GS 8 L com m = 48 e fn = 69: imprime o gráfico gravado na memória
+        // (NV) com os códigos kc1 kc2 e a escala x y. É o comando novo do logotipo no ACBr.
+        bool GraficoDaMemoria(int ini, string nomeComando, int inicio, long tamanho)
+        {
+            if (tamanho < 6 || inicio + 5 >= d.Length || d[inicio] != 48 || d[inicio + 1] != 69)
+                return false;
+            int kc1 = d[inicio + 2];
+            int kc2 = d[inicio + 3];
+            int ex = d[inicio + 4] == 2 ? 2 : 1;
+            int ey = d[inicio + 5] == 2 ? 2 : 1;
+            string nome = "logotipo " + kc1 + "/" + kc2;
+            LogoDaMemoria("gs" + kc1.ToString("X2") + kc2.ToString("X2"), nome, ex, ey);
+            Registrar(ini, nomeComando + "  imprime o " + nome + " gravado na impressora (códigos " + kc1 + " e " + kc2 + ")" + DescreverEscala(ex, ey));
+            return true;
+        }
+
+        static string DescreverEscala(int ex, int ey)
+        {
+            if (ex == 2 && ey == 2) return ", tamanho quádruplo";
+            if (ex == 2) return ", largura dupla";
+            if (ey == 2) return ", altura dupla";
+            return "";
+        }
+
+        // No lugar do logotipo gravado na impressora, mostra a imagem escolhida para ele
+        // (Logos), ou um aviso quando não há imagem.
+        void LogoDaMemoria(string chave, string nome, int ex, int ey)
+        {
+            string falha;
+            bool[,] imagem = Logos.Imagem(chave, ex, ey, larguraPapel, out falha);
+            if (imagem == null)
+                Aviso("[" + nome + " gravado na impressora" + (falha != null ? ": " + falha : "") + "]");
+            else
+                AdicionarImagem(imagem, RecuoParaGrafico(), "[" + nome + " da memória]");
+            Linha l = Linhas[Linhas.Count - 1];
+            l.Logo = chave;
+            l.LogoNome = nome;
+        }
+
+        string DescreverEnq()
+        {
+            if (modelo == Modelo.Bematech)
+                return "ENQ  pedido de status: on-line, papel, gaveta e cabeça (Bematech)";
+            if (modelo == Modelo.Daruma)
+                return "ENQ  pedido de status: on-line, papel, tampa e erro (Daruma)";
+            return "ENQ  pedido de status da Bematech ou da Daruma (sem resposta neste modelo)";
+        }
+
+        static string InformacaoBematech(int n)
+        {
+            switch (n % 48)
+            {
+                case 0: return "o código do produto";
+                case 1: return "o número de série";
+                case 2: return "a data de fabricação";
+                case 3: return "a versão do firmware";
+                case 5: return "a data e hora de fabricação";
+                case 8: return "o tipo de interface";
+                default: return "uma informação da impressora";
+            }
+        }
+
+        static string IdentificacaoEpson(int n)
+        {
+            switch (n)
+            {
+                case 1: case 49: return "o código do modelo";
+                case 2: case 50: return "o tipo da impressora";
+                case 3: case 51: return "a versão do firmware (código)";
+                case 65: return "a versão do firmware";
+                case 66: return "o fabricante";
+                case 67: return "o nome do modelo";
+                case 68: return "o número de série";
+                case 69: return "o tipo de fonte";
+                default: return "a identificação da impressora";
+            }
         }
 
         static string DescreverModo(int n)
@@ -814,6 +1123,7 @@ namespace VisualizadorEscPos
         {
             if (textoPendente.Length == 0)
                 inicioTexto = ini;
+            emCurso = Comandos.Count;
             textoPendente.Append(c);
             AdicionarNaLinha(c);
         }
@@ -824,16 +1134,31 @@ namespace VisualizadorEscPos
             if (!atual.Vazia && atual.Pontos + w > larguraPapel)
                 NovaLinha();
             if (atual.Vazia)
-                atual.Alinhamento = alinhamento;
+                Alinhar(atual);
+            Tocar(atual);
+            int[] origens = OrigensDoEstilo();
             Trecho ultimo = atual.Trechos.Count > 0 ? atual.Trechos[atual.Trechos.Count - 1] : null;
-            if (ultimo == null || !ultimo.Estilo.Igual(estilo))
+            if (ultimo == null || !ultimo.Estilo.Igual(estilo) || !MesmasOrigens(ultimo.Origens, origens))
             {
                 ultimo = new Trecho();
                 ultimo.Estilo = estilo.Copia();
+                ultimo.Origens = origens;
                 atual.Trechos.Add(ultimo);
             }
             ultimo.Texto.Append(c);
             atual.Pontos += w;
+        }
+
+        static bool MesmasOrigens(int[] a, int[] b)
+        {
+            if (a == null || b == null)
+                return a == b;
+            if (a.Length != b.Length)
+                return false;
+            for (int i = 0; i < a.Length; i++)
+                if (a[i] != b[i])
+                    return false;
+            return true;
         }
 
         void Tabular()
@@ -910,10 +1235,10 @@ namespace VisualizadorEscPos
                 case 68: nome = "EAN-8"; barras = CodigoBarras.Ean8(digitos, out legenda); break;
                 case 70: nome = "ITF"; barras = CodigoBarras.Itf25(digitos, out legenda); break;
                 case 73: nome = "CODE128"; barras = CodigoBarras.Code128(dados, out legenda); break;
-                case 66: nome = "UPC-E"; barras = null; legenda = null; break;
-                case 69: nome = "CODE39"; barras = null; legenda = null; break;
-                case 71: nome = "CODABAR"; barras = null; legenda = null; break;
-                case 72: nome = "CODE93"; barras = null; legenda = null; break;
+                case 66: nome = "UPC-E"; barras = CodigoBarras.UpcE(digitos, out legenda); break;
+                case 69: nome = "CODE39"; barras = CodigoBarras.Code39(dados, out legenda); break;
+                case 71: nome = "CODABAR"; barras = CodigoBarras.Codabar(dados, out legenda); break;
+                case 72: nome = "CODE93"; barras = CodigoBarras.Code93(dados, out legenda); break;
                 default: nome = "tipo " + tipo; barras = null; legenda = null; break;
             }
 
@@ -933,7 +1258,7 @@ namespace VisualizadorEscPos
             int recuo = RecuoParaGrafico();
             if (hriPosicao == 1 || hriPosicao == 3)
                 TextoHri(legenda, largura, recuo);
-            AdicionarImagem(imagem, recuo);
+            AdicionarImagem(imagem, recuo, "[código de barras " + nome + ": " + Texto(dados).Trim() + "]");
             if (hriPosicao == 2 || hriPosicao == 3)
                 TextoHri(legenda, largura, recuo);
             return nome;
@@ -952,7 +1277,7 @@ namespace VisualizadorEscPos
             for (int x = 0; x < n * modulo; x++)
                 for (int y = 0; y < n * modulo; y++)
                     imagem[x, y] = matriz[x / modulo, y / modulo];
-            AdicionarImagem(imagem, RecuoParaGrafico());
+            AdicionarImagem(imagem, RecuoParaGrafico(), "[QR code: " + Texto(dados).Trim() + "]");
         }
 
         void ImagemRaster(int bytesLinha, int linhas, int m)
@@ -977,7 +1302,7 @@ namespace VisualizadorEscPos
                             Preencher(imagem, (bx * 8 + bit) * escalaX, y * escalaY, escalaX, escalaY);
                 }
             Pular((long)bytesLinha * linhas);
-            AdicionarImagem(imagem, RecuoParaGrafico());
+            AdicionarImagem(imagem, RecuoParaGrafico(), "[imagem " + largura + " x " + linhas + " pontos]");
         }
 
         void ImagemEmColunas(int m, int colunas)
@@ -998,7 +1323,7 @@ namespace VisualizadorEscPos
                             Preencher(imagem, c * escalaX, (k * 8 + bit) * escalaY, escalaX, escalaY);
                 }
             Pular((long)colunas * bytesColuna);
-            AdicionarImagem(imagem, RecuoParaGrafico());
+            AdicionarImagem(imagem, RecuoParaGrafico(), "[imagem " + imagem.GetLength(0) + " x " + imagem.GetLength(1) + " pontos]");
             engolirAvanco = true;
         }
 
@@ -1022,19 +1347,20 @@ namespace VisualizadorEscPos
                 }
             int recuo = alinhamento == 0 ? atual.Pontos : 0;
             atual = new Linha();
-            atual.Alinhamento = alinhamento;
+            Alinhar(atual);
             return recuo;
         }
 
-        void AdicionarImagem(bool[,] imagem, int recuo)
+        void AdicionarImagem(bool[,] imagem, int recuo, string descricao)
         {
             FecharLinhaAtual();
             Linha l = new Linha();
             l.Tipo = TipoLinha.Imagem;
             l.Imagem = imagem;
-            l.Alinhamento = alinhamento;
+            l.Descricao = descricao;
+            Alinhar(l);
             l.Recuo = recuo;
-            Linhas.Add(l);
+            Guardar(l);
         }
 
         void TextoHri(string texto, int largura, int recuo)
@@ -1045,8 +1371,10 @@ namespace VisualizadorEscPos
             Estilo salvo = estilo;
             estilo = new Estilo();
             estilo.FonteB = hriFonteB;
+            hri = true;
             foreach (char c in texto)
                 AdicionarNaLinha(c);
+            hri = false;
             atual.LarguraReferencia = largura;
             atual.Recuo = recuo;
             NovaLinha();
@@ -1061,14 +1389,20 @@ namespace VisualizadorEscPos
                 return;
             }
             engolirAvanco = false;
+            Avancar();
+        }
+
+        void Avancar()
+        {
+            Tocar(atual);
             NovaLinha();
         }
 
         void NovaLinha()
         {
-            Linhas.Add(atual);
+            Guardar(atual);
             atual = new Linha();
-            atual.Alinhamento = alinhamento;
+            Alinhar(atual);
         }
 
         void FecharLinhaAtual()
@@ -1083,7 +1417,34 @@ namespace VisualizadorEscPos
             Linha l = new Linha();
             l.Tipo = TipoLinha.Corte;
             l.Aviso = parcial ? "corte parcial" : "corte total";
-            Linhas.Add(l);
+            LinhasDeCorte.Add(Linhas.Count);
+            FimDosCortes.Add(p);
+            Guardar(l);
+        }
+
+        // Abrir a gaveta e bipar aparecem como aviso na prévia e ficam marcados
+        // para a lista de impressões e a barra de status.
+        void Gaveta(int qual)
+        {
+            AbreGaveta = true;
+            Aviso(qual == 2 ? "[abre a gaveta 2]" : "[abre a gaveta]");
+            Linhas[Linhas.Count - 1].AbreGaveta = true;
+        }
+
+        void Bipe()
+        {
+            Bipa = true;
+            Aviso("[bipe]");
+            Linhas[Linhas.Count - 1].Bipa = true;
+        }
+
+        // Texto curto para a barra de status, ou "" quando não abre a gaveta nem bipa.
+        public static string DescreverSinais(bool abreGaveta, bool bipa)
+        {
+            if (abreGaveta && bipa) return "abre a gaveta e bipa";
+            if (abreGaveta) return "abre a gaveta";
+            if (bipa) return "bipa";
+            return "";
         }
 
         void Aviso(string texto)
@@ -1092,8 +1453,8 @@ namespace VisualizadorEscPos
             Linha l = new Linha();
             l.Tipo = TipoLinha.Aviso;
             l.Aviso = texto;
-            l.Alinhamento = alinhamento;
-            Linhas.Add(l);
+            Alinhar(l);
+            Guardar(l);
         }
 
         void FecharTexto()

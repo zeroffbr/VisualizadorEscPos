@@ -17,6 +17,10 @@ namespace VisualizadorEscPos
         const int AlturaAviso = 30;
 
         List<Linha> linhas;
+        int[] topos;
+        int alturaLinhas;
+        bool[] destacadas;
+        Color corDestaque = Tema.Acento;
         int colunas = 48;
         float zoom = 1f;
         readonly Font fonteNormal = new Font("Consolas", 20f, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -37,7 +41,70 @@ namespace VisualizadorEscPos
         {
             linhas = novasLinhas;
             colunas = novasColunas;
+            destacadas = null;
+            topos = null;
+            alturaLinhas = 0;
+            if (linhas != null)
+            {
+                topos = new int[linhas.Count];
+                for (int i = 0; i < linhas.Count; i++)
+                {
+                    topos[i] = alturaLinhas;
+                    alturaLinhas += AlturaDe(linhas[i]);
+                }
+            }
             Invalidate();
+        }
+
+        public int QuantidadeLinhas { get { return linhas == null ? 0 : linhas.Count; } }
+        public List<Linha> Linhas { get { return linhas; } }
+        public int Colunas { get { return colunas; } }
+
+        public void Destacar(ICollection<int> indices)
+        {
+            Destacar(indices, Tema.Acento);
+        }
+
+        public void Destacar(ICollection<int> indices, Color cor)
+        {
+            corDestaque = cor;
+            destacadas = null;
+            if (linhas != null && indices != null && indices.Count > 0)
+            {
+                destacadas = new bool[linhas.Count];
+                foreach (int i in indices)
+                    if (i >= 0 && i < linhas.Count)
+                        destacadas[i] = true;
+            }
+            Invalidate();
+        }
+
+        float EsquerdaPapel(int larguraArea)
+        {
+            return Math.Max(20f, (larguraArea / zoom - LarguraPapel) / 2f);
+        }
+
+        public int LinhaEm(Point ponto)
+        {
+            if (linhas == null || linhas.Count == 0)
+                return -1;
+            float x = ponto.X / zoom;
+            float y = ponto.Y / zoom - Topo - Margem;
+            float x0 = EsquerdaPapel(Width);
+            if (x < x0 || x > x0 + LarguraPapel || y < 0 || y >= alturaLinhas)
+                return -1;
+            int i = Array.BinarySearch(topos, (int)y);
+            return i >= 0 ? i : ~i - 1;
+        }
+
+        public Rectangle AreaDaLinha(int indice)
+        {
+            if (linhas == null || indice < 0 || indice >= linhas.Count)
+                return Rectangle.Empty;
+            float x0 = EsquerdaPapel(Width);
+            float topo = Topo + Margem + topos[indice];
+            return Rectangle.FromLTRB((int)(x0 * zoom), (int)(topo * zoom),
+                (int)Math.Ceiling((x0 + LarguraPapel) * zoom), (int)Math.Ceiling((topo + AlturaDe(linhas[indice])) * zoom));
         }
 
         public float Zoom
@@ -46,29 +113,27 @@ namespace VisualizadorEscPos
             set { zoom = value; Invalidate(); }
         }
 
-        int LarguraPapel { get { return colunas * 12 + Margem * 2; } }
+        public int LarguraPapel { get { return colunas * 12 + Margem * 2; } }
 
         int AlturaPapel
         {
             get
             {
-                int h = Margem * 2;
-                if (linhas == null)
-                    return h;
-                foreach (Linha l in linhas)
-                    h += AlturaDe(l);
-                return h;
+                return Margem * 2 + alturaLinhas;
             }
         }
 
-        static int AlturaDe(Linha l)
+        public static int AlturaDe(Linha l)
         {
+            if (l.Espaco > 0) return l.Espaco;
             if (l.Tipo == TipoLinha.Corte) return AlturaCorte;
             if (l.Tipo == TipoLinha.Aviso) return AlturaAviso;
             if (l.Tipo == TipoLinha.Imagem) return l.Imagem.GetLength(1);
             if (l.Vazia) return AlturaLinhaVazia;
             return l.AlturaPontos + EspacoLinha;
         }
+
+        public int LarguraIdeal { get { return (int)Math.Ceiling((LarguraPapel + 40) * zoom); } }
 
         public Size TamanhoNecessario
         {
@@ -86,7 +151,7 @@ namespace VisualizadorEscPos
             g.Clear(BackColor);
 
             if (linhas != null)
-                Desenhar(g, Width);
+                Desenhar(g, zoom, EsquerdaPapel(Width), Topo, true, true);
         }
 
         public Bitmap GerarImagem()
@@ -97,13 +162,67 @@ namespace VisualizadorEscPos
             Bitmap imagem = new Bitmap(tamanho.Width, tamanho.Height);
             using (Graphics g = Graphics.FromImage(imagem))
             {
-                g.Clear(BackColor);
-                Desenhar(g, tamanho.Width);
+                // O PNG sai sempre com o fundo do tema claro, como antes.
+                g.Clear(Tema.Clara.Fundo);
+                Desenhar(g, zoom, EsquerdaPapel(tamanho.Width), Topo, false, true);
             }
             return imagem;
         }
 
-        void Desenhar(Graphics g, int larguraArea)
+        // Divide o cupom em páginas para o PDF. Devolve os limites de cada página,
+        // medidos a partir da primeira linha: quebra depois de cada corte e sempre
+        // no começo de uma linha, sem passar de alturaMaxima pontos por página.
+        public List<int> Paginas(int alturaMaxima)
+        {
+            List<int> limites = new List<int>();
+            limites.Add(0);
+            if (linhas == null)
+                return limites;
+            int inicio = 0;
+            int ultimoCorte = -1;
+            for (int i = 0; i < linhas.Count; i++)
+            {
+                Linha l = linhas[i];
+                bool conteudo = l.Tipo != TipoLinha.Texto || !l.Vazia;
+                if (conteudo && l.Tipo != TipoLinha.Corte && ultimoCorte >= 0 && topos[ultimoCorte + 1] > inicio)
+                {
+                    inicio = topos[ultimoCorte + 1];
+                    limites.Add(inicio);
+                }
+                int topo = topos[i];
+                if (topo > inicio && topo + AlturaDe(l) - inicio > alturaMaxima)
+                {
+                    inicio = topo;
+                    limites.Add(inicio);
+                }
+                if (l.Tipo == TipoLinha.Corte)
+                    ultimoCorte = i;
+                else if (conteudo)
+                    ultimoCorte = -1;
+            }
+            limites.Add(alturaLinhas);
+            return limites;
+        }
+
+        // Desenha só o papel, sem destaque, das linhas entre inicio e fim
+        // (medidos como em Paginas), com a margem do papel em cima e embaixo.
+        public Bitmap GerarFaixa(int inicio, int fim, float escala)
+        {
+            int largura = (int)Math.Ceiling(LarguraPapel * escala);
+            int altura = (int)Math.Ceiling((fim - inicio + Margem * 2) * escala);
+            if (linhas == null || largura <= 0 || altura <= 0)
+                return null;
+            Bitmap imagem = new Bitmap(largura, altura, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            using (Graphics g = Graphics.FromImage(imagem))
+            {
+                g.Clear(Color.White);
+                g.SetClip(new RectangleF(0, Margem * escala, largura, (fim - inicio) * escala));
+                Desenhar(g, escala, 0, -inicio, false, false);
+            }
+            return imagem;
+        }
+
+        void Desenhar(Graphics g, float escala, float x0, float topoPapel, bool comDestaque, bool comPapel)
         {
             if (avanco <= 0)
             {
@@ -113,33 +232,46 @@ namespace VisualizadorEscPos
 
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.SmoothingMode = SmoothingMode.None;
-            g.ScaleTransform(zoom, zoom);
+            g.ScaleTransform(escala, escala);
 
-            float x0 = Math.Max(20f, (larguraArea / zoom - LarguraPapel) / 2f);
-            float y = Topo;
+            float y = topoPapel;
             int alturaPapel = AlturaPapel;
 
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (GraphicsPath papel = ContornoPapel(x0, y, LarguraPapel, alturaPapel))
+            if (comPapel)
             {
-                for (int i = 6; i >= 1; i--)
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath papel = ContornoPapel(x0, y, LarguraPapel, alturaPapel))
                 {
-                    using (GraphicsPath sombra = ContornoPapel(x0 - i + 1, y + 2, LarguraPapel + 2 * i - 2, alturaPapel + i))
-                    using (SolidBrush pincel = new SolidBrush(Color.FromArgb(7, 15, 23, 42)))
-                        g.FillPath(pincel, sombra);
+                    for (int i = 6; i >= 1; i--)
+                    {
+                        using (GraphicsPath sombra = ContornoPapel(x0 - i + 1, y + 2, LarguraPapel + 2 * i - 2, alturaPapel + i))
+                        using (SolidBrush pincel = new SolidBrush(Color.FromArgb(7, 15, 23, 42)))
+                            g.FillPath(pincel, sombra);
+                    }
+                    g.FillPath(Brushes.White, papel);
                 }
-                g.FillPath(Brushes.White, papel);
+                g.SmoothingMode = SmoothingMode.None;
             }
-            g.SmoothingMode = SmoothingMode.None;
 
             y += Margem;
             float esquerda = x0 + Margem;
             int areaUtil = colunas * 12;
 
-            foreach (Linha l in linhas)
+            RectangleF visivel = g.VisibleClipBounds;
+            for (int i = 0; i < linhas.Count; i++)
             {
+                Linha l = linhas[i];
                 int altura = AlturaDe(l);
-                if (l.Tipo == TipoLinha.Corte)
+                if (y + altura < visivel.Top || y > visivel.Bottom)
+                {
+                    y += altura;
+                    continue;
+                }
+                if (comDestaque && destacadas != null && destacadas[i])
+                    DesenharDestaque(g, x0, y, altura);
+                if (l.Espaco > 0)
+                    DesenharEspaco(g, x0, y, altura);
+                else if (l.Tipo == TipoLinha.Corte)
                     DesenharCorte(g, x0, y, l.Aviso);
                 else if (l.Tipo == TipoLinha.Aviso)
                     DesenharAviso(g, esquerda, y, areaUtil, l);
@@ -149,6 +281,22 @@ namespace VisualizadorEscPos
                     DesenharTexto(g, esquerda, y, areaUtil, l);
                 y += altura;
             }
+        }
+
+        void DesenharDestaque(Graphics g, float x0, float y, int altura)
+        {
+            Color cor = Tema.NoPapel(corDestaque);
+            using (SolidBrush fundo = new SolidBrush(Color.FromArgb(70, cor)))
+                g.FillRectangle(fundo, x0, y, LarguraPapel, altura);
+            using (SolidBrush barra = new SolidBrush(cor))
+                g.FillRectangle(barra, x0, y, 4, altura);
+        }
+
+        // Lugar onde o outro lado da comparação tem linhas que este não tem.
+        void DesenharEspaco(Graphics g, float x0, float y, int altura)
+        {
+            using (HatchBrush hachura = new HatchBrush(HatchStyle.WideDownwardDiagonal, Color.FromArgb(228, 231, 236), Color.White))
+                g.FillRectangle(hachura, x0 + Margem, y, LarguraPapel - Margem * 2, altura);
         }
 
         static GraphicsPath ContornoPapel(float x, float y, float largura, float altura)
@@ -222,7 +370,7 @@ namespace VisualizadorEscPos
             }
         }
 
-        static float PosicaoBloco(int largura, int areaUtil, int alinhamento, int recuo)
+        public static float PosicaoBloco(int largura, int areaUtil, int alinhamento, int recuo)
         {
             if (alinhamento == 1)
                 return Math.Max(0, (areaUtil - largura) / 2f);

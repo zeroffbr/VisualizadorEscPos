@@ -13,9 +13,13 @@ namespace VisualizadorEscPos
             FormatoSaida formato;
             if (args.Length >= 3 && LerFormato(args[1], out formato))
             {
-                int colunas = 48;
-                if (args.Length >= 4) int.TryParse(args[3], out colunas);
-                Modelo modelo = args.Length >= 5 ? LerModelo(args[4]) : Modelo.Epson;
+                int? colunas = null;
+                int lidas;
+                if (args.Length >= 4)
+                    colunas = int.TryParse(args[3], out lidas) ? lidas : 48;
+                Modelo? modelo = null;
+                if (args.Length >= 5)
+                    modelo = LerModelo(args[4]);
                 Environment.ExitCode = FormPrincipal.Exportar(args[0], args[2], formato, colunas, modelo);
                 return;
             }

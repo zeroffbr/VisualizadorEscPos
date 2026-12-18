@@ -54,6 +54,8 @@ namespace VisualizadorEscPos
         public int Ultimo = -1;
         public int OrigemAlinhamento = -1;
         public int Espaco;  // só na comparação: espaço vazio com esta altura, no lugar de linhas do outro lado
+        public string Logo;      // logotipo da memória da impressora: chave usada em Logos (ex. "fs1")
+        public string LogoNome;  // nome para mostrar, ex. "logotipo 1"
 
         public bool Vazia { get { return Trechos.Count == 0; } }
 
@@ -689,7 +691,7 @@ namespace VisualizadorEscPos
                             else
                                 Registrar(ini, "GS ( k  configuração do QR code");
                         }
-                        else
+                        else if (fn != 'L' || !GraficoDaMemoria(ini, "GS ( L", inicio, tamanho))
                             Registrar(ini, "GS ( " + NomeByte((byte)fn) + "  função estendida (" + tamanho + " bytes)");
                     }
                     break;
@@ -709,7 +711,10 @@ namespace VisualizadorEscPos
                         if (fn == 'L')
                         {
                             long tamanho = A() + ((long)A() << 8) + ((long)A() << 16) + ((long)A() << 24);
+                            int inicio = p;
                             Pular(tamanho);
+                            if (GraficoDaMemoria(ini, "GS 8 L", inicio, tamanho))
+                                break;
                         }
                         Aviso("[imagem]");
                         Registrar(ini, "GS 8  imagem");
@@ -828,9 +833,14 @@ namespace VisualizadorEscPos
             switch ((char)c)
             {
                 case 'p':
-                    A(); A();
-                    Aviso("[logotipo gravado na impressora]");
-                    Registrar(ini, "FS p  imprime logotipo gravado");
+                    {
+                        int n = A();
+                        int m = A();
+                        int ex = (m & 1) != 0 ? 2 : 1;
+                        int ey = (m & 2) != 0 ? 2 : 1;
+                        LogoDaMemoria("fs" + n, "logotipo " + n, ex, ey);
+                        Registrar(ini, "FS p " + n + " " + m + "  imprime o logotipo " + n + " gravado na impressora" + DescreverEscala(ex, ey));
+                    }
                     break;
                 case '.':
                     Registrar(ini, "FS .  desliga o modo de caracteres orientais");
@@ -870,6 +880,45 @@ namespace VisualizadorEscPos
             }
             else
                 Registrar(ini, "DLE " + NomeByte(c) + "  comando não reconhecido");
+        }
+
+        // GS ( L e GS 8 L com m = 48 e fn = 69: imprime o gráfico gravado na memória
+        // (NV) com os códigos kc1 kc2 e a escala x y. É o comando novo do logotipo no ACBr.
+        bool GraficoDaMemoria(int ini, string nomeComando, int inicio, long tamanho)
+        {
+            if (tamanho < 6 || inicio + 5 >= d.Length || d[inicio] != 48 || d[inicio + 1] != 69)
+                return false;
+            int kc1 = d[inicio + 2];
+            int kc2 = d[inicio + 3];
+            int ex = d[inicio + 4] == 2 ? 2 : 1;
+            int ey = d[inicio + 5] == 2 ? 2 : 1;
+            string nome = "logotipo " + kc1 + "/" + kc2;
+            LogoDaMemoria("gs" + kc1.ToString("X2") + kc2.ToString("X2"), nome, ex, ey);
+            Registrar(ini, nomeComando + "  imprime o " + nome + " gravado na impressora (códigos " + kc1 + " e " + kc2 + ")" + DescreverEscala(ex, ey));
+            return true;
+        }
+
+        static string DescreverEscala(int ex, int ey)
+        {
+            if (ex == 2 && ey == 2) return ", tamanho quádruplo";
+            if (ex == 2) return ", largura dupla";
+            if (ey == 2) return ", altura dupla";
+            return "";
+        }
+
+        // No lugar do logotipo gravado na impressora, mostra a imagem escolhida para ele
+        // (Logos), ou um aviso quando não há imagem.
+        void LogoDaMemoria(string chave, string nome, int ex, int ey)
+        {
+            string falha;
+            bool[,] imagem = Logos.Imagem(chave, ex, ey, larguraPapel, out falha);
+            if (imagem == null)
+                Aviso("[" + nome + " gravado na impressora" + (falha != null ? ": " + falha : "") + "]");
+            else
+                AdicionarImagem(imagem, RecuoParaGrafico(), "[" + nome + " da memória]");
+            Linha l = Linhas[Linhas.Count - 1];
+            l.Logo = chave;
+            l.LogoNome = nome;
         }
 
         string DescreverEnq()

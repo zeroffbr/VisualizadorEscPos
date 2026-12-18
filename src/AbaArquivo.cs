@@ -129,6 +129,16 @@ namespace VisualizadorEscPos
                 + " comandos  —  lido às " + DateTime.Now.ToString("HH:mm:ss"));
         }
 
+        public override void Reinterpretar()
+        {
+            if (ultimos == null)
+            {
+                Carregar();
+                return;
+            }
+            Visao.Exibir(ultimos, Colunas, Modelo, Zoom);
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)

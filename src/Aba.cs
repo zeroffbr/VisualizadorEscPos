@@ -39,6 +39,27 @@ namespace VisualizadorEscPos
             Dock = DockStyle.Fill;
             BackColor = Tema.Fundo;
             Visao.PedirZoom += delegate(int passo) { if (PedirZoom != null) PedirZoom(passo); };
+            Logos.Mudou += LogosMudaram;
+        }
+
+        void LogosMudaram(object sender, EventArgs e)
+        {
+            if (!IsDisposed)
+                Reinterpretar();
+        }
+
+        // Desenha de novo a impressão que está na tela, sem ler o arquivo outra vez
+        // (por exemplo depois de escolher a imagem de um logotipo).
+        public virtual void Reinterpretar()
+        {
+            Carregar();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Logos.Mudou -= LogosMudaram;
+            base.Dispose(disposing);
         }
 
         public void LigarArrastar(DragEventHandler aoArrastar, DragEventHandler aoSoltar)

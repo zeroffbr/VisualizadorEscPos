@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 
 namespace VisualizadorEscPos
@@ -18,6 +19,12 @@ namespace VisualizadorEscPos
         readonly List<int> coloridos = new List<int>();
         bool selecionandoPeloCupom;
         bool ajustandoDivisao;
+        readonly ContextMenuStrip menuLogo = new ContextMenuStrip();
+        readonly ToolStripMenuItem itemEscolherLogo = new ToolStripMenuItem();
+        readonly ToolStripMenuItem itemTirarLogo = new ToolStripMenuItem();
+        readonly ToolTip dicaLogo = new ToolTip();
+        Linha logoDoMenu;
+        int linhaDaDica = -1;
 
         static int larguraLista = Config.Inteiro("larguraComandos", 0);
 
@@ -49,10 +56,28 @@ namespace VisualizadorEscPos
             };
             painel.MouseMove += delegate(object s, MouseEventArgs e)
             {
-                Cursor cursor = MostrarComandos && painel.LinhaEm(e.Location) >= 0 ? Cursors.Hand : Cursors.Default;
+                int indice = painel.LinhaEm(e.Location);
+                Cursor cursor = MostrarComandos && indice >= 0 ? Cursors.Hand : Cursors.Default;
                 if (painel.Cursor != cursor)
                     painel.Cursor = cursor;
+                MostrarDicaLogo(indice);
             };
+            painel.MouseLeave += delegate { MostrarDicaLogo(-1); };
+            painel.MouseUp += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Right)
+                    AbrirMenuLogo(LinhaDoLogo(painel.LinhaEm(e.Location)), e.Location);
+            };
+
+            menuLogo.Renderer = new RenderizadorModerno();
+            itemEscolherLogo.Click += delegate { EscolherImagemDoLogo(); };
+            itemTirarLogo.Click += delegate
+            {
+                if (logoDoMenu != null)
+                    Logos.Tirar(logoDoMenu.Logo);
+            };
+            menuLogo.Items.Add(itemEscolherLogo);
+            menuLogo.Items.Add(itemTirarLogo);
 
             lista.Dock = DockStyle.Fill;
             lista.View = View.Details;
@@ -245,6 +270,73 @@ namespace VisualizadorEscPos
             }
         }
 
+        Linha LinhaDoLogo(int indice)
+        {
+            if (linhas == null || indice < 0 || indice >= linhas.Count)
+                return null;
+            return linhas[indice].Logo != null ? linhas[indice] : null;
+        }
+
+        void MostrarDicaLogo(int indice)
+        {
+            Linha l = LinhaDoLogo(indice);
+            int alvo = l != null ? indice : -1;
+            if (alvo == linhaDaDica)
+                return;
+            linhaDaDica = alvo;
+            if (l == null)
+                dicaLogo.SetToolTip(painel, null);
+            else
+                dicaLogo.SetToolTip(painel, Logos.Caminho(l.Logo).Length > 0
+                    ? "Botão direito: trocar ou tirar a imagem do " + l.LogoNome
+                    : "Botão direito: escolher uma imagem para aparecer no lugar do " + l.LogoNome);
+        }
+
+        // Menu do botão direito em cima de um logotipo da memória da impressora.
+        void AbrirMenuLogo(Linha l, Point ponto)
+        {
+            if (l == null)
+                return;
+            logoDoMenu = l;
+            string atual = Logos.Caminho(l.Logo);
+            itemEscolherLogo.Text = (atual.Length > 0 ? "Trocar a imagem do " : "Escolher uma imagem para o ") + l.LogoNome + "...";
+            itemTirarLogo.Text = atual.Length > 0 ? "Tirar a imagem (" + Path.GetFileName(atual) + ") e voltar o aviso" : "Tirar a imagem";
+            itemTirarLogo.Enabled = atual.Length > 0;
+            menuLogo.Show(painel, ponto);
+        }
+
+        void EscolherImagemDoLogo()
+        {
+            Linha l = logoDoMenu;
+            if (l == null)
+                return;
+            using (OpenFileDialog dialogo = new OpenFileDialog())
+            {
+                dialogo.Title = "Imagem para o " + l.LogoNome + " gravado na impressora";
+                dialogo.Filter = "Imagens (*.png; *.bmp; *.jpg; *.gif)|*.png;*.bmp;*.jpg;*.jpeg;*.gif|Todos os arquivos (*.*)|*.*";
+                string atual = Logos.Caminho(l.Logo);
+                if (atual.Length > 0)
+                {
+                    try
+                    {
+                        dialogo.InitialDirectory = Path.GetDirectoryName(atual);
+                        dialogo.FileName = Path.GetFileName(atual);
+                    }
+                    catch (ArgumentException) { }
+                }
+                if (dialogo.ShowDialog(FindForm()) != DialogResult.OK)
+                    return;
+                string erro = Logos.Conferir(dialogo.FileName);
+                if (erro != null)
+                {
+                    MessageBox.Show(FindForm(), "Não deu para abrir a imagem:\n" + erro, "Logotipo da memória",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                Logos.Definir(l.Logo, dialogo.FileName);
+            }
+        }
+
         void Descolorir()
         {
             foreach (int i in coloridos)
@@ -368,7 +460,11 @@ namespace VisualizadorEscPos
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
                 atrasoSelecao.Dispose();
+                menuLogo.Dispose();
+                dicaLogo.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

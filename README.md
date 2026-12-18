@@ -50,6 +50,18 @@ O botão **Tema escuro**, no canto direito da barra de baixo (ao lado do zoom), 
 
 A prévia continua em papel branco no tema escuro, para ficar igual ao que sai na impressora. Os destaques em cima do papel (comparação e ligação comando-linha) usam as mesmas cores do tema claro. O PNG, o PDF e o texto salvos saem iguais nos dois temas. As janelas do próprio Windows (abrir, salvar e mensagens) seguem o tema do Windows. A barra de título, as barras de rolagem e o cabeçalho das listas só ficam escuros no Windows 10 de 2019 em diante.
 
+### Logotipo da memória da impressora
+
+Quando o Lógica manda imprimir o logotipo que fica gravado na impressora, a prévia mostra um aviso no lugar, porque a imagem está só na impressora. Dá para escolher uma imagem para aparecer ali, como sairia no papel.
+
+- Clique com o botão direito no aviso do logotipo na prévia e escolha **Escolher uma imagem para o logotipo...**. Vale PNG, BMP, JPG ou GIF. A prévia de todas as abas abertas é refeita na hora.
+- Cada logotipo tem a sua imagem: o `FS p 1` é o *logotipo 1*, o `FS p 2` é o *logotipo 2*, e o comando novo do ACBr (`GS ( L` ou `GS 8 L`, função 69) é identificado pelos dois códigos, por exemplo *logotipo 32/32*. Assim uma impressora com dois logotipos mostra cada um certo.
+- A imagem sai em preto e branco, como na térmica: o transparente fica branco e cada ponto fica preto quando é mais escuro que o cinza do meio; cinzas claros somem. Cada pixel da imagem vira um ponto da impressora, então uma imagem de 384 pixels de largura ocupa 384 dos 576 pontos de um papel de 80 mm (48 colunas). Se ela passar da largura do papel, é reduzida para caber.
+- Respeita o alinhamento (`ESC a`) e a largura e altura dupla do comando (`FS p 1 1`, `FS p 1 2`, `FS p 1 3` e a escala do `GS ( L`).
+- Para trocar ou tirar a imagem, clique de novo com o botão direito em cima dela. Sem imagem, volta o aviso.
+- A escolha fica no `config.ini` (`logo.fs1=C:\caminho\logo.png`) e vale para todas as abas e para a linha de comando. O programa guarda só o caminho: se a imagem for apagada ou mudar de pasta, a prévia avisa *imagem não encontrada*; se ela for editada, a prévia usa a versão nova na próxima vez que desenhar.
+- No texto salvo, a imagem aparece como `[logotipo 1 da memória]`.
+
 ## Impressora de rede
 
 O botão **Rede** abre uma aba que funciona como uma impressora térmica de rede, sem precisar de arquivo. Cada clique abre mais uma aba, e cada aba recebe numa porta própria. Assim dá para ter uma aba para cada impressora do Lógica e ver cada via no lugar certo.
@@ -174,7 +186,7 @@ Desenhados de verdade, legíveis por leitor de código de barras:
 - **QR code**: nos comandos da Epson (`GS ( k`), da Bematech (`GS k Q`), da Elgin (`GS k 11`) e da Daruma (`ESC 0x81`), respeitando o tamanho do módulo e o nível de correção.
 - **Imagens**: raster (`GS v 0`) e em colunas (`ESC *`), como o logotipo enviado pelo ACBr.
 
-O logotipo gravado na memória da impressora, o bipe e a gaveta aparecem como um aviso no lugar. Os comandos de cada modelo seguem os do ACBr (`ACBrEscPosEpson`, `ACBrEscBematech`, `ACBrEscElgin`, `ACBrEscDaruma`).
+O logotipo gravado na memória da impressora aparece como um aviso, ou como a imagem escolhida para ele (veja [Logotipo da memória da impressora](#logotipo-da-memória-da-impressora)). O bipe e a gaveta aparecem como um aviso no lugar. Os comandos de cada modelo seguem os do ACBr (`ACBrEscPosEpson`, `ACBrEscBematech`, `ACBrEscElgin`, `ACBrEscDaruma`).
 
 ## Compilar
 

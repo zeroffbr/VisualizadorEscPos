@@ -297,6 +297,22 @@ namespace VisualizadorEscPos
             return false;
         }
 
+        // Amarelo, que não se confunde com o azul da ligação comando-linha nem com o
+        // vermelho e o verde da comparação. Fica igual nos dois temas, como o papel.
+        static readonly Color CorBusca = Color.FromArgb(234, 179, 8);
+
+        // Marca na prévia as linhas que têm o texto buscado e rola até a primeira.
+        public int MarcarBusca(string termoNormalizado)
+        {
+            if (linhas == null)
+                return 0;
+            List<int> achadas = Busca.LinhasCom(linhas, termoNormalizado);
+            painel.Destacar(achadas, CorBusca);
+            if (achadas.Count > 0)
+                RolarCupomAte(achadas[0]);
+            return achadas.Count;
+        }
+
         void RolarCupomAte(int indice)
         {
             Rectangle area = painel.AreaDaLinha(indice);

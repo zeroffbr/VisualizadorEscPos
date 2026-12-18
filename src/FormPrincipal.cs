@@ -289,6 +289,15 @@ namespace VisualizadorEscPos
                 DefinirZoom(100);
                 e.Handled = true;
             }
+            else if (e.Control && e.KeyCode == Keys.F)
+            {
+                AbaRede rede = Ativa as AbaRede;
+                if (rede != null)
+                {
+                    rede.FocarBusca();
+                    e.Handled = e.SuppressKeyPress = true;
+                }
+            }
             else if (e.KeyCode == Keys.F5)
             {
                 if (Ativa != null) Ativa.Carregar();

@@ -73,6 +73,7 @@ Exemplo com as quatro impressoras do Lógica:
 - Os pedidos de status da Epson, da Bematech e da Daruma recebem a resposta "impressora pronta". Veja [Pedidos de status](#pedidos-de-status).
 - **Aceitar de outros computadores** recebe impressões vindas de outra máquina da rede. O Windows pode pedir liberação no firewall.
 - Clique com o botão direito numa impressão para salvá-la como `.prn` ou apagá-la, ou para limpar o histórico. A tecla Delete também apaga.
+- Para achar uma impressão antiga, digite um texto dela no campo em cima da lista. Veja [Buscar no histórico](#buscar-no-histórico).
 - O programa lembra as abas de rede abertas ao ser fechado, na mesma ordem: cada uma volta com o nome, a porta, o modelo, as colunas e a opção de aceitar outros computadores, ligada se estava ligada. Isso fica guardado em `%APPDATA%\VisualizadorEscPos\config.ini`.
 - Fechar uma aba desliga aquela impressora e esquece a configuração e o histórico dela.
 - Quem usava a versão com uma aba só não perde a porta: ela passa a ser a da primeira aba.
@@ -111,6 +112,19 @@ As impressões recebidas pela rede não somem mais ao fechar o programa. Ao reab
   - **Apagar depois de 7, 30 ou 90 dias**, ou **Não apagar pelo tempo** (30 dias por padrão).
   - **Abrir a pasta do histórico** da aba no Explorer.
 - As escolhas ficam no `config.ini` (`historico.guardar`, `historico.maximo` e `historico.dias`). Editando à mão dá para pôr outro número, de 1 a 10000 impressões e de 0 (sem limite) a 3650 dias.
+
+### Buscar no histórico
+
+O campo **Buscar nas impressões**, em cima da lista de cada aba Rede, mostra só as impressões que têm um texto, por exemplo o número do pedido, o nome do cliente ou um produto. **Ctrl+F** leva direto ao campo.
+
+- A lista filtra enquanto você digita. Ao lado do campo aparece quantas impressões têm o texto, por exemplo *3 de 120*, ou *nenhuma* em vermelho.
+- Na prévia, as linhas que têm o texto ficam marcadas em amarelo, e a prévia rola até a primeira.
+- A busca é no texto como sai no papel, com a página de código, o modelo e as colunas da aba. Também acha o conteúdo de QR codes e o número de códigos de barras.
+- Não diferencia maiúsculas, minúsculas nem acentos: `joao` acha `JOÃO`. Vários espaços contam como um, e um texto quebrado entre duas linhas também é achado.
+- **Enter** (ou seta para baixo) vai para a lista. **Esc** limpa a busca e a lista volta inteira.
+- Com a busca ativa, uma impressão nova que não tem o texto não entra na lista, mas a barra de status avisa que ela chegou. Clicar no aviso do Windows de uma impressão escondida limpa a busca para mostrá-la.
+- **Comparar com a anterior** continua comparando com a impressão recebida logo antes, mesmo que ela esteja escondida pela busca. Selecionando duas da lista filtrada com Ctrl + clique, compara as duas.
+- A busca vale para a aba e não fica guardada ao fechar o programa.
 
 ### Repassar para a impressora de verdade
 

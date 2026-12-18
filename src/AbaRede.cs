@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace VisualizadorEscPos
@@ -37,6 +38,13 @@ namespace VisualizadorEscPos
         readonly Label rotuloRepasse = new Label();
         readonly Repassador repassador = new Repassador();
         bool preenchendoRepasse;
+        readonly Panel colunaLista = new Panel();
+        readonly Panel barraBusca = new Panel();
+        readonly TextBox campoBusca = new TextBox();
+        readonly Label rotuloBusca = new Label();
+        readonly Timer atrasoBusca = new Timer();
+        string termoBusca = "";
+        bool montandoLista;
         readonly ListView lista = new ListView();
         readonly Splitter divisor = new Splitter();
         readonly ToolTip dicas = new ToolTip();
@@ -202,8 +210,77 @@ namespace VisualizadorEscPos
             barraDica.Controls.Add(comboRepassar);
             barraDica.Controls.Add(campoEndereco);
 
-            lista.Dock = DockStyle.Left;
-            lista.Width = 362;
+            barraBusca.Dock = DockStyle.Top;
+            barraBusca.Height = 38;
+            barraBusca.BackColor = Tema.Superficie;
+            barraBusca.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen caneta = new Pen(Tema.Borda))
+                    e.Graphics.DrawLine(caneta, 0, barraBusca.Height - 1, barraBusca.Width, barraBusca.Height - 1);
+            };
+            campoBusca.BorderStyle = BorderStyle.FixedSingle;
+            campoBusca.MaxLength = 100;
+            campoBusca.HandleCreated += delegate
+            {
+                // Texto cinza dentro do campo vazio (EM_SETCUEBANNER), mesmo com o cursor nele.
+                SendMessage(campoBusca.Handle, 0x1501, (IntPtr)1, "Buscar nas impressões (Ctrl+F)");
+            };
+            dicas.SetToolTip(campoBusca, "Mostra só as impressões que têm este texto, por exemplo o número do pedido ou o nome do cliente.\n"
+                + "Não diferencia maiúsculas nem acentos. Enter vai para a lista, Esc limpa a busca.");
+            campoBusca.TextChanged += delegate
+            {
+                atrasoBusca.Stop();
+                atrasoBusca.Start();
+            };
+            campoBusca.KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Escape)
+                {
+                    if (campoBusca.Text.Length > 0)
+                        LimparBusca();
+                    else
+                        lista.Focus();
+                    e.Handled = e.SuppressKeyPress = true;
+                }
+                else if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Down)
+                {
+                    atrasoBusca.Stop();
+                    AplicarBusca();
+                    lista.Focus();
+                    if (lista.SelectedItems.Count == 0 && lista.Items.Count > 0)
+                    {
+                        lista.Items[0].Selected = true;
+                        lista.Items[0].Focused = true;
+                    }
+                    e.Handled = e.SuppressKeyPress = true;
+                }
+            };
+            atrasoBusca.Interval = 250;
+            atrasoBusca.Tick += delegate
+            {
+                atrasoBusca.Stop();
+                AplicarBusca();
+            };
+            rotuloBusca.AutoSize = true;
+            rotuloBusca.ForeColor = Tema.TextoSuave;
+            dicas.SetToolTip(rotuloBusca, "Impressões que têm o texto buscado, de todas as desta aba");
+            barraBusca.Layout += delegate
+            {
+                int meio = barraBusca.Height / 2;
+                int direita = barraBusca.Width - 10;
+                rotuloBusca.Location = new Point(direita - rotuloBusca.Width, meio - rotuloBusca.Height / 2);
+                if (rotuloBusca.Text.Length > 0)
+                    direita = rotuloBusca.Left - 8;
+                campoBusca.SetBounds(10, meio - campoBusca.Height / 2, Math.Max(40, direita - 10), campoBusca.Height);
+            };
+            barraBusca.Controls.Add(campoBusca);
+            barraBusca.Controls.Add(rotuloBusca);
+
+            colunaLista.Dock = DockStyle.Left;
+            colunaLista.Width = 362;
+            colunaLista.BackColor = Tema.Superficie;
+
+            lista.Dock = DockStyle.Fill;
             lista.View = View.Details;
             lista.FullRowSelect = true;
             lista.HideSelection = false;
@@ -215,7 +292,7 @@ namespace VisualizadorEscPos
             lista.Columns.Add("Origem", 84);
             lista.Columns.Add("Repasse", 76);
             lista.ShowItemToolTips = true;
-            lista.SelectedIndexChanged += delegate { Carregar(); };
+            lista.SelectedIndexChanged += delegate { if (!montandoLista) Carregar(); };
 
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Renderer = new RenderizadorModerno();
@@ -229,7 +306,7 @@ namespace VisualizadorEscPos
             {
                 int n = lista.SelectedItems.Count;
                 itemComparar.Text = n == 2 ? "Comparar as duas selecionadas" : "Comparar com a anterior";
-                itemComparar.Enabled = n == 2 || (n == 1 && Anterior(lista.SelectedItems[0]) != null);
+                itemComparar.Enabled = n == 2 || (n == 1 && Anterior((Trabalho)lista.SelectedItems[0].Tag) != null);
                 itemComparar.ToolTipText = "Para comparar duas quaisquer, selecione as duas com Ctrl + clique";
                 itemSalvar.Enabled = n == 1;
                 itemRepassar.Enabled = n == 1;
@@ -245,9 +322,12 @@ namespace VisualizadorEscPos
             divisor.Width = 4;
             divisor.BackColor = Tema.Borda;
 
+            colunaLista.Controls.Add(lista);
+            colunaLista.Controls.Add(barraBusca);
+
             Controls.Add(Visao);
             Controls.Add(divisor);
-            Controls.Add(lista);
+            Controls.Add(colunaLista);
             Controls.Add(barraDica);
             Controls.Add(cabecalho);
 
@@ -281,6 +361,9 @@ namespace VisualizadorEscPos
             AtualizarCabecalho();
             CarregarHistorico();
         }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
 
         public int Id { get { return id; } }
         public string Nome
@@ -365,6 +448,9 @@ namespace VisualizadorEscPos
                 return;
             Config.Gravar(Chave("colunas"), Colunas);
             Config.Gravar(Chave("modelo"), Modelo.ToString());
+            // O texto de cada impressão pode mudar com a página de código ou a quebra de linha.
+            if (termoBusca.Length > 0)
+                MontarLista();
         }
 
         public void Esquecer()
@@ -462,16 +548,26 @@ namespace VisualizadorEscPos
         void Receber(Trabalho t)
         {
             trabalhos.Add(t);
-            ListViewItem item = NovoItem(t);
-            lista.Items.Insert(0, item);
+            // Com uma busca ativa, a impressão nova só entra na lista se tiver o texto buscado.
+            bool aparece = Bate(t);
+            ListViewItem item = null;
+            if (aparece)
+            {
+                item = NovoItem(t);
+                lista.Items.Insert(0, item);
+            }
             historico.Gravar(t);
             Podar();
-            lista.SelectedItems.Clear();
-            item.Selected = true;
-            item.Focused = true;
+            if (item != null && item.ListView != null)
+            {
+                lista.SelectedItems.Clear();
+                item.Selected = true;
+                item.Focused = true;
+            }
             Novidade = true;
             DefinirSituacao("Impressão #" + t.Numero + " recebida de " + t.Origem + " às " + t.Hora.ToString("HH:mm:ss")
-                + "  —  " + t.Dados.Length + " bytes  —  " + trabalhos.Count + " no histórico");
+                + "  —  " + t.Dados.Length + " bytes  —  " + trabalhos.Count + " no histórico"
+                + (aparece ? "" : "  —  fora da lista porque não tem o texto buscado"));
             Repassar(t, false);
             if (ImpressaoRecebida != null)
                 ImpressaoRecebida(this, t);
@@ -518,6 +614,12 @@ namespace VisualizadorEscPos
                     if (IsDisposed || limpezas != limpezasAntes || lidos.Count == 0)
                         return;
                     trabalhos.InsertRange(0, lidos);
+                    if (termoBusca.Length > 0)
+                    {
+                        Podar();
+                        MontarLista();
+                        return;
+                    }
                     lista.BeginUpdate();
                     for (int i = lidos.Count - 1; i >= 0; i--)
                         lista.Items.Add(NovoItem(lidos[i]));
@@ -562,6 +664,100 @@ namespace VisualizadorEscPos
             }
             if (saiuSelecionado && lista.Items.Count > 0)
                 lista.Items[0].Selected = true;
+            AtualizarContagem();
+        }
+
+        // Busca no histórico
+
+        bool Bate(Trabalho t)
+        {
+            return Busca.Bate(t, termoBusca, Colunas, Modelo);
+        }
+
+        public void FocarBusca()
+        {
+            campoBusca.Focus();
+            campoBusca.SelectAll();
+        }
+
+        void LimparBusca()
+        {
+            campoBusca.Text = "";
+            atrasoBusca.Stop();
+            AplicarBusca();
+        }
+
+        void AplicarBusca()
+        {
+            string termo = Busca.Normalizar(campoBusca.Text);
+            if (termo == termoBusca)
+                return;
+            termoBusca = termo;
+            MontarLista();
+        }
+
+        // Refaz a lista com as impressões que batem com a busca (todas, sem busca),
+        // a mais nova em cima, mantendo selecionadas as que ainda aparecem.
+        void MontarLista()
+        {
+            Trabalho focado = Selecionado;
+            List<Trabalho> marcados = new List<Trabalho>();
+            foreach (ListViewItem item in lista.SelectedItems)
+                marcados.Add((Trabalho)item.Tag);
+            Cursor antes = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            montandoLista = true;
+            lista.BeginUpdate();
+            try
+            {
+                lista.Items.Clear();
+                for (int i = trabalhos.Count - 1; i >= 0; i--)
+                {
+                    Trabalho t = trabalhos[i];
+                    if (!Bate(t))
+                        continue;
+                    ListViewItem item = NovoItem(t);
+                    lista.Items.Add(item);
+                    if (marcados.Contains(t))
+                        item.Selected = true;
+                    if (t == focado)
+                        item.Focused = true;
+                }
+                if (lista.SelectedItems.Count == 0 && lista.Items.Count > 0)
+                {
+                    lista.Items[0].Selected = true;
+                    lista.Items[0].Focused = true;
+                }
+            }
+            finally
+            {
+                lista.EndUpdate();
+                montandoLista = false;
+                Cursor.Current = antes;
+            }
+            if (lista.FocusedItem != null)
+                lista.FocusedItem.EnsureVisible();
+            else if (lista.SelectedItems.Count > 0)
+                lista.SelectedItems[0].EnsureVisible();
+            AtualizarContagem();
+            Carregar();
+            if (termoBusca.Length > 0 && lista.Items.Count == 0)
+                DefinirSituacao(trabalhos.Count == 0
+                    ? "Não há impressões em " + Nome + " para buscar"
+                    : "Nenhuma das " + trabalhos.Count + " impressões de " + Nome + " tem \"" + campoBusca.Text.Trim() + "\"");
+        }
+
+        void AtualizarContagem()
+        {
+            if (termoBusca.Length == 0)
+                rotuloBusca.Text = "";
+            else
+            {
+                int n = lista.Items.Count;
+                rotuloBusca.Text = n == 0 ? "nenhuma" : n + " de " + trabalhos.Count;
+                rotuloBusca.ForeColor = n == 0 ? Tema.Vermelho : Tema.TextoSuave;
+            }
+            barraBusca.PerformLayout();
         }
 
         ToolStripMenuItem MenuHistorico()
@@ -654,19 +850,22 @@ namespace VisualizadorEscPos
         }
 
         // Seleciona a impressão na lista, se ela ainda estiver no histórico.
+        // Se a busca a esconde, a busca é limpa.
         public void MostrarTrabalho(Trabalho t)
         {
-            foreach (ListViewItem item in lista.Items)
+            ListViewItem item = ItemDe(t);
+            if (item == null && termoBusca.Length > 0 && trabalhos.Contains(t))
             {
-                if (item.Tag != t)
-                    continue;
-                lista.SelectedItems.Clear();
-                item.Selected = true;
-                item.Focused = true;
-                item.EnsureVisible();
-                lista.Focus();
-                return;
+                LimparBusca();
+                item = ItemDe(t);
             }
+            if (item == null)
+                return;
+            lista.SelectedItems.Clear();
+            item.Selected = true;
+            item.Focused = true;
+            item.EnsureVisible();
+            lista.Focus();
         }
 
         Trabalho Selecionado
@@ -702,30 +901,33 @@ namespace VisualizadorEscPos
             return lado;
         }
 
-        // A impressão recebida logo antes (a de baixo na lista, que tem a mais nova em cima).
-        ListViewItem Anterior(ListViewItem item)
+        // A impressão recebida logo antes (a de baixo na lista sem busca, que tem a mais nova em cima).
+        // Com busca, continua sendo a anterior de verdade, mesmo que ela esteja escondida.
+        Trabalho Anterior(Trabalho t)
         {
-            return item.Index + 1 < lista.Items.Count ? lista.Items[item.Index + 1] : null;
+            int i = trabalhos.IndexOf(t);
+            return i > 0 ? trabalhos[i - 1] : null;
         }
 
         // Com duas selecionadas, compara as duas; com uma, compara com a anterior.
         // A mais antiga fica na esquerda.
         public void CompararSelecionadas()
         {
-            ListViewItem antiga, nova;
+            Trabalho antiga, nova;
             if (lista.SelectedItems.Count == 2)
             {
-                ListViewItem x = lista.SelectedItems[0], y = lista.SelectedItems[1];
-                antiga = x.Index > y.Index ? x : y;
-                nova = x.Index > y.Index ? y : x;
+                Trabalho x = (Trabalho)lista.SelectedItems[0].Tag, y = (Trabalho)lista.SelectedItems[1].Tag;
+                bool xAntes = trabalhos.IndexOf(x) < trabalhos.IndexOf(y);
+                antiga = xAntes ? x : y;
+                nova = xAntes ? y : x;
             }
             else if (lista.SelectedItems.Count == 1)
             {
-                nova = lista.SelectedItems[0];
+                nova = (Trabalho)lista.SelectedItems[0].Tag;
                 antiga = Anterior(nova);
                 if (antiga == null)
                 {
-                    DefinirSituacao("Não há impressão anterior à #" + ((Trabalho)nova.Tag).Numero + " para comparar");
+                    DefinirSituacao("Não há impressão anterior à #" + nova.Numero + " para comparar");
                     return;
                 }
             }
@@ -734,7 +936,7 @@ namespace VisualizadorEscPos
                 DefinirSituacao("Selecione duas impressões com Ctrl + clique para comparar");
                 return;
             }
-            FormComparacao.Abrir(FindForm(), Lado((Trabalho)antiga.Tag), Lado((Trabalho)nova.Tag), Zoom);
+            FormComparacao.Abrir(FindForm(), Lado(antiga), Lado(nova), Zoom);
         }
 
         public override void Carregar()
@@ -746,6 +948,8 @@ namespace VisualizadorEscPos
                 return;
             }
             int comandos = Visao.Exibir(t.Dados, Colunas, Modelo, Zoom);
+            if (termoBusca.Length > 0)
+                Visao.MarcarBusca(termoBusca);
             string quando = t.Hora.Date == DateTime.Today ? "às " + t.Hora.ToString("HH:mm:ss") : "em " + t.Hora.ToString("dd/MM/yyyy HH:mm:ss");
             DefinirSituacao("Impressão #" + t.Numero + " de " + t.Origem + " " + quando
                 + "  —  " + t.Dados.Length + " bytes  —  " + comandos + " comandos"
@@ -1012,6 +1216,7 @@ namespace VisualizadorEscPos
                 lista.Items.Remove(item);
             }
             lista.EndUpdate();
+            AtualizarContagem();
             if (lista.Items.Count > 0)
                 lista.Items[Math.Min(indice, lista.Items.Count - 1)].Selected = true;
             else
@@ -1024,6 +1229,7 @@ namespace VisualizadorEscPos
             lista.Items.Clear();
             historico.Limpar();
             limpezas++;
+            AtualizarContagem();
             Carregar();
             DefinirSituacao("Histórico limpo");
         }
@@ -1041,6 +1247,7 @@ namespace VisualizadorEscPos
                 servidor.Parar();
                 abertas.Remove(this);
                 dicas.Dispose();
+                atrasoBusca.Dispose();
             }
             base.Dispose(disposing);
         }

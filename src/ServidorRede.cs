@@ -15,6 +15,10 @@ namespace VisualizadorEscPos
         public string Repasse = "";
         public string FalhaRepasse;
         public string Arquivo;  // nome no histórico em disco, sem extensão
+        // Texto da impressão para a busca no histórico, calculado na primeira busca (Busca.Bate).
+        public string BuscaTexto, BuscaJunto;
+        public int BuscaColunas;
+        public Modelo BuscaModelo;
     }
 
     class ServidorRede

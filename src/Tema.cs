@@ -201,9 +201,10 @@ namespace VisualizadorEscPos
                 Atualizar(filho, de, para);
         }
 
-        // No tema escuro o Windows desenha o texto do cabeçalho das listas em
-        // preto; então ali o cabeçalho é desenhado aqui, e os itens continuam
-        // com o desenho normal do Windows.
+        // No tema escuro o Windows desenha o texto do cabeçalho em preto e, nas
+        // linhas selecionadas ou sob o mouse, ignora a cor do item e usa texto
+        // escuro. Então ali a lista inteira é desenhada aqui; no tema claro
+        // continua o desenho normal do Windows.
         static readonly ConditionalWeakTable<ListView, object> listasPreparadas = new ConditionalWeakTable<ListView, object>();
 
         static void PrepararCabecalho(ListView lista)
@@ -213,8 +214,10 @@ namespace VisualizadorEscPos
             {
                 listasPreparadas.Add(lista, new object());
                 lista.DrawColumnHeader += DesenharCabecalho;
-                lista.DrawItem += delegate(object s, DrawListViewItemEventArgs e) { e.DrawDefault = true; };
-                lista.DrawSubItem += delegate(object s, DrawListViewSubItemEventArgs e) { e.DrawDefault = true; };
+                lista.DrawItem += DesenharItem;
+                lista.DrawSubItem += DesenharCelula;
+                lista.GotFocus += delegate { if (Escuro) lista.Invalidate(); };
+                lista.LostFocus += delegate { if (Escuro) lista.Invalidate(); };
             }
             if (lista.OwnerDraw != Escuro)
             {
@@ -245,6 +248,61 @@ namespace VisualizadorEscPos
                 alinhamento = TextFormatFlags.HorizontalCenter;
             Rectangle texto = Rectangle.FromLTRB(r.Left + 6, r.Top, r.Right - 6, r.Bottom);
             TextRenderer.DrawText(e.Graphics, e.Header.Text, e.Font, texto, TextoSuave,
+                alinhamento | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
+                | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        }
+
+        static readonly Color SelecaoComFoco = Color.FromArgb(38, 79, 140);
+        static readonly Color SelecaoSemFoco = Color.FromArgb(54, 64, 84);
+
+        static Color FundoDoItem(ListViewItem item)
+        {
+            ListView lista = item.ListView;
+            if (item.Selected && lista.Focused)
+                return SelecaoComFoco;
+            // Itens pintados de propósito (ligação comando-linha) mantêm a cor.
+            if (item.BackColor.ToArgb() != lista.BackColor.ToArgb())
+                return item.BackColor;
+            return item.Selected ? SelecaoSemFoco : lista.BackColor;
+        }
+
+        static void DesenharItem(object sender, DrawListViewItemEventArgs e)
+        {
+            if (!Escuro)
+            {
+                e.DrawDefault = true;
+                return;
+            }
+            using (SolidBrush fundo = new SolidBrush(FundoDoItem(e.Item)))
+                e.Graphics.FillRectangle(fundo, e.Bounds);
+        }
+
+        static void DesenharCelula(object sender, DrawListViewSubItemEventArgs e)
+        {
+            if (!Escuro)
+            {
+                e.DrawDefault = true;
+                return;
+            }
+            ListView lista = (ListView)sender;
+            Rectangle r = e.Bounds;
+            // Para a primeira coluna o Windows devolve a linha inteira.
+            if (e.ColumnIndex == 0 && lista.Columns.Count > 0)
+                r.Width = lista.Columns[0].Width;
+            using (SolidBrush fundo = new SolidBrush(FundoDoItem(e.Item)))
+                e.Graphics.FillRectangle(fundo, r);
+            bool doItem = e.Item.UseItemStyleForSubItems || e.SubItem == null;
+            Color cor = doItem ? e.Item.ForeColor : e.SubItem.ForeColor;
+            Font fonte = doItem ? e.Item.Font : e.SubItem.Font;
+            string texto = e.SubItem != null ? e.SubItem.Text : e.Item.Text;
+            TextFormatFlags alinhamento = TextFormatFlags.Left;
+            HorizontalAlignment a = e.Header != null ? e.Header.TextAlign : HorizontalAlignment.Left;
+            if (a == HorizontalAlignment.Right)
+                alinhamento = TextFormatFlags.Right;
+            else if (a == HorizontalAlignment.Center)
+                alinhamento = TextFormatFlags.HorizontalCenter;
+            Rectangle area = Rectangle.FromLTRB(r.Left + 6, r.Top, r.Right - 6, r.Bottom);
+            TextRenderer.DrawText(e.Graphics, texto, fonte, area, cor,
                 alinhamento | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
                 | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         }

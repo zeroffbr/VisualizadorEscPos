@@ -10,6 +10,7 @@ Mostra na tela como uma impressora térmica imprimiria um arquivo com comandos E
 - **Modelo**: escolha o mesmo modelo configurado na impressora do Lógica. EPSON e DIEBOLD usam *Epson e compatíveis*; BEMATECH, ELGIN e DARUMA têm opção própria. TEXTO é texto puro e aparece certo em qualquer modelo. NENHUM não gera arquivo.
 - **Atualizar sozinho** (ligado por padrão): a cada nova impressão o ACBr regrava o arquivo e a tela recarrega.
 - **F5** recarrega na hora. Modelo, colunas, zoom e *Atualizar sozinho* valem para a aba aberta.
+- O programa lembra o modelo e as colunas que você escolheu para cada arquivo: ao abrir o mesmo arquivo de novo, ele já vem com eles. Um arquivo que nunca teve a escolha mudada abre com o que estiver selecionado na barra. Ficam guardados os 200 arquivos mais recentes em `%APPDATA%\VisualizadorEscPos\arquivos.ini`.
 - **Colunas**: largura do papel em caracteres da fonte normal (48 para 80 mm, 32 para 58 mm).
 - **Zoom** fica no canto da barra de status; também funciona com Ctrl + roda do mouse, Ctrl + / Ctrl − e Ctrl+0.
 - O ícone de disquete grava a prévia em PNG, PDF ou texto. Veja [Salvar a prévia](#salvar-a-prévia).
@@ -105,7 +106,7 @@ VisualizadorEscPos.exe arquivo.prn /pdf saida.pdf [colunas] [epson|bematech|elgi
 VisualizadorEscPos.exe arquivo.prn /txt saida.txt [colunas] [epson|bematech|elgin|daruma]
 ```
 
-Pelo PowerShell ou cmd. No Git Bash o `/png` é convertido em caminho; use `//png`, `//pdf` ou `//txt`. O programa termina com código 0 quando gravou o arquivo e 1 quando não conseguiu.
+Pelo PowerShell ou cmd. No Git Bash o `/png` é convertido em caminho; use `//png`, `//pdf` ou `//txt`. O programa termina com código 0 quando gravou o arquivo e 1 quando não conseguiu. Sem colunas e modelo na linha de comando, usa os que o programa lembra para aquele arquivo (ou 48 e Epson).
 
 ## O que é simulado
 

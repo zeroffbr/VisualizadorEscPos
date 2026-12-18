@@ -84,6 +84,7 @@ namespace VisualizadorEscPos
             {
                 if (sincronizando || Ativa == null) return;
                 Ativa.Modelo = (Modelo)comboModelo.SelectedIndex;
+                LembrarFormato(Ativa);
                 Ativa.Carregar();
             };
 
@@ -93,6 +94,7 @@ namespace VisualizadorEscPos
             {
                 if (sincronizando || Ativa == null) return;
                 Ativa.Colunas = ColunasEscolhidas;
+                LembrarFormato(Ativa);
                 Ativa.Carregar();
             };
 
@@ -328,6 +330,11 @@ namespace VisualizadorEscPos
 
         void Abrir(string arquivo)
         {
+            Abrir(arquivo, true);
+        }
+
+        void Abrir(string arquivo, bool usarLembrado)
+        {
             string caminho = Path.GetFullPath(arquivo);
             foreach (Aba a in faixa.Abas)
             {
@@ -342,7 +349,24 @@ namespace VisualizadorEscPos
 
             AbaArquivo aba = new AbaArquivo(caminho);
             Preparar(aba);
+            Modelo modelo;
+            int colunas;
+            if (usarLembrado && FormatoArquivos.Procurar(caminho, out modelo, out colunas)
+                && comboColunas.Items.Contains(colunas.ToString()))
+            {
+                aba.Modelo = modelo;
+                aba.Colunas = colunas;
+                if (aba == Ativa)
+                    Sincronizar();
+            }
             aba.Carregar();
+        }
+
+        static void LembrarFormato(Aba aba)
+        {
+            AbaArquivo arquivo = aba as AbaArquivo;
+            if (arquivo != null)
+                FormatoArquivos.Lembrar(arquivo.Caminho, arquivo.Modelo, arquivo.Colunas);
         }
 
         void AbrirRede()
@@ -522,16 +546,16 @@ namespace VisualizadorEscPos
             }
         }
 
-        public static int Exportar(string arquivo, string destino, FormatoSaida formato, int colunas, Modelo modelo)
+        public static int Exportar(string arquivo, string destino, FormatoSaida formato, int? colunas, Modelo? modelo)
         {
             try
             {
                 using (FormPrincipal form = new FormPrincipal(null))
                 {
-                    form.comboColunas.SelectedItem = colunas.ToString();
-                    form.comboModelo.SelectedIndex = (int)modelo;
+                    form.comboColunas.SelectedItem = (colunas ?? 48).ToString();
+                    form.comboModelo.SelectedIndex = (int)(modelo ?? Modelo.Epson);
                     form.botaoAcompanhar.Checked = false;
-                    form.Abrir(arquivo);
+                    form.Abrir(arquivo, colunas == null && modelo == null);
                     return form.Ativa != null && form.Ativa.Gravar(destino, formato) ? 0 : 1;
                 }
             }

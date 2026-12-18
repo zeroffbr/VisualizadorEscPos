@@ -189,6 +189,8 @@ namespace VisualizadorEscPos
             InterpretadorEscPos interpretador = new InterpretadorEscPos(dados, colunas, modelo);
             interpretador.Interpretar();
 
+            AbreGaveta = interpretador.AbreGaveta;
+            Bipa = interpretador.Bipa;
             linhas = interpretador.Linhas;
             painel.Zoom = zoom;
             painel.Definir(interpretador.Linhas, colunas);
@@ -220,8 +222,14 @@ namespace VisualizadorEscPos
             return interpretador.Comandos.Count;
         }
 
+        // Se a última impressão exibida abre a gaveta ou bipa.
+        public bool AbreGaveta { get; private set; }
+        public bool Bipa { get; private set; }
+
         public void Limpar()
         {
+            AbreGaveta = false;
+            Bipa = false;
             linhas = null;
             painel.Definir(null, 48);
             AjustarPainel();

@@ -126,7 +126,7 @@ namespace VisualizadorEscPos
             int comandos = Visao.Exibir(dados, Colunas, Modelo, Zoom);
             Novidade = true;
             DefinirSituacao(Caminho + "  —  " + dados.Length + " bytes  —  " + comandos
-                + " comandos  —  lido às " + DateTime.Now.ToString("HH:mm:ss"));
+                + " comandos" + Sinais.Situacao(Visao.AbreGaveta, Visao.Bipa) + "  —  lido às " + DateTime.Now.ToString("HH:mm:ss"));
         }
 
         public override void Reinterpretar()

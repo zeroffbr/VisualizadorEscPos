@@ -138,6 +138,21 @@ O campo **Buscar nas impressões**, em cima da lista de cada aba Rede, mostra s�
 - **Comparar com a anterior** continua comparando com a impressão recebida logo antes, mesmo que ela esteja escondida pela busca. Selecionando duas da lista filtrada com Ctrl + clique, compara as duas.
 - A busca vale para a aba e não fica guardada ao fechar o programa.
 
+### Gaveta e bipe
+
+A coluna **Sinais** da lista de cada aba Rede mostra *gaveta*, *bipe* ou *gaveta, bipe* quando a impressão manda abrir a gaveta ou bipar. A barra de status também diz *abre a gaveta*, *bipa* ou *abre a gaveta e bipa*, tanto ao receber quanto ao selecionar a impressão, e ao abrir um arquivo `.prn`. Na prévia o comando continua aparecendo como aviso no lugar onde ele está.
+
+- Impressões carregadas do histórico em disco também ganham a marca. A coluna é preenchida aos poucos logo depois de abrir, para a lista aparecer na hora.
+- A marca segue o modelo da aba, porque o comando muda de um modelo para outro (o `ESC v` abre a gaveta na Bematech e na Elgin, mas não na Epson). Trocando o modelo, a coluna é refeita.
+- Parar o mouse em cima da linha também mostra o que a impressão faz.
+- Comandos reconhecidos:
+
+| Modelo | Gaveta | Bipe |
+| --- | --- | --- |
+| Epson e compatíveis | `ESC p m t1 t2` (m = 1 ou 49 é a gaveta 2), `DLE DC4 1 m t` | `ESC B n t`, `ESC ( A`, `DLE DC4 3`, `BEL` |
+| Bematech e Elgin | `ESC v`, `ESC 0x80` (gaveta 2), `ESC p`, `DLE DC4 1` | `ESC ( A`, `ESC B`, `BEL` |
+| Daruma | `ESC p` | `BEL` |
+
 ### Repassar para a impressora de verdade
 
 Na faixa de cada aba Rede, **Repassar para** manda cada impressão recebida também para uma impressora física. A prévia aparece na tela como sempre e os mesmos bytes vão para a impressora, então dá para conferir a tela e o papel juntos.
@@ -186,7 +201,7 @@ Desenhados de verdade, legíveis por leitor de código de barras:
 - **QR code**: nos comandos da Epson (`GS ( k`), da Bematech (`GS k Q`), da Elgin (`GS k 11`) e da Daruma (`ESC 0x81`), respeitando o tamanho do módulo e o nível de correção.
 - **Imagens**: raster (`GS v 0`) e em colunas (`ESC *`), como o logotipo enviado pelo ACBr.
 
-O logotipo gravado na memória da impressora aparece como um aviso, ou como a imagem escolhida para ele (veja [Logotipo da memória da impressora](#logotipo-da-memória-da-impressora)). O bipe e a gaveta aparecem como um aviso no lugar. Os comandos de cada modelo seguem os do ACBr (`ACBrEscPosEpson`, `ACBrEscBematech`, `ACBrEscElgin`, `ACBrEscDaruma`).
+O logotipo gravado na memória da impressora aparece como um aviso, ou como a imagem escolhida para ele (veja [Logotipo da memória da impressora](#logotipo-da-memória-da-impressora)). O bipe e a gaveta aparecem como um aviso no lugar e ficam marcados na lista da aba Rede (veja [Gaveta e bipe](#gaveta-e-bipe)). Os comandos de cada modelo seguem os do ACBr (`ACBrEscPosEpson`, `ACBrEscBematech`, `ACBrEscElgin`, `ACBrEscDaruma`).
 
 ## Compilar
 

@@ -19,6 +19,9 @@ namespace VisualizadorEscPos
         public string BuscaTexto, BuscaJunto;
         public int BuscaColunas;
         public Modelo BuscaModelo;
+        // Se a impressão abre a gaveta ou bipa, para o modelo SinaisModelo (Sinais.De).
+        public bool SinaisLidos, AbreGaveta, Bipa;
+        public Modelo SinaisModelo;
     }
 
     class ServidorRede

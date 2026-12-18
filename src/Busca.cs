@@ -56,6 +56,7 @@ namespace VisualizadorEscPos
                     InterpretadorEscPos interpretador = new InterpretadorEscPos(t.Dados, colunas, modelo);
                     interpretador.Interpretar();
                     texto = Exportacao.Texto(interpretador.Linhas, colunas);
+                    Sinais.Guardar(t, modelo, interpretador);
                 }
                 catch (Exception)
                 {

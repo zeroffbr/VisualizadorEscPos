@@ -43,6 +43,7 @@ namespace VisualizadorEscPos
         readonly TextBox campoBusca = new TextBox();
         readonly Label rotuloBusca = new Label();
         readonly Timer atrasoBusca = new Timer();
+        readonly Timer marcarSinais = new Timer();
         string termoBusca = "";
         bool montandoLista;
         readonly ListView lista = new ListView();
@@ -255,6 +256,10 @@ namespace VisualizadorEscPos
                     e.Handled = e.SuppressKeyPress = true;
                 }
             };
+            // A coluna Sinais das impressões carregadas do disco é preenchida aos poucos,
+            // para a lista aparecer na hora mesmo com muitas impressões guardadas.
+            marcarSinais.Interval = 30;
+            marcarSinais.Tick += delegate { MarcarSinaisPendentes(); };
             atrasoBusca.Interval = 250;
             atrasoBusca.Tick += delegate
             {
@@ -277,7 +282,7 @@ namespace VisualizadorEscPos
             barraBusca.Controls.Add(rotuloBusca);
 
             colunaLista.Dock = DockStyle.Left;
-            colunaLista.Width = 362;
+            colunaLista.Width = 456;
             colunaLista.BackColor = Tema.Superficie;
 
             lista.Dock = DockStyle.Fill;
@@ -291,6 +296,7 @@ namespace VisualizadorEscPos
             lista.Columns.Add("Bytes", 64, HorizontalAlignment.Right);
             lista.Columns.Add("Origem", 84);
             lista.Columns.Add("Repasse", 76);
+            lista.Columns.Add("Sinais", 80);
             lista.ShowItemToolTips = true;
             lista.SelectedIndexChanged += delegate { if (!montandoLista) Carregar(); };
 
@@ -451,6 +457,8 @@ namespace VisualizadorEscPos
             // O texto de cada impressão pode mudar com a página de código ou a quebra de linha.
             if (termoBusca.Length > 0)
                 MontarLista();
+            else
+                RefazerSinais();
         }
 
         public void Esquecer()
@@ -548,6 +556,7 @@ namespace VisualizadorEscPos
         void Receber(Trabalho t)
         {
             trabalhos.Add(t);
+            Sinais.De(t, Modelo);
             // Com uma busca ativa, a impressão nova só entra na lista se tiver o texto buscado.
             bool aparece = Bate(t);
             ListViewItem item = null;
@@ -566,7 +575,8 @@ namespace VisualizadorEscPos
             }
             Novidade = true;
             DefinirSituacao("Impressão #" + t.Numero + " recebida de " + t.Origem + " às " + t.Hora.ToString("HH:mm:ss")
-                + "  —  " + t.Dados.Length + " bytes  —  " + trabalhos.Count + " no histórico"
+                + "  —  " + t.Dados.Length + " bytes" + Sinais.Situacao(t.AbreGaveta, t.Bipa)
+                + "  —  " + trabalhos.Count + " no histórico"
                 + (aparece ? "" : "  —  fora da lista porque não tem o texto buscado"));
             Repassar(t, false);
             if (ImpressaoRecebida != null)
@@ -580,13 +590,64 @@ namespace VisualizadorEscPos
             item.SubItems.Add(t.Dados.Length.ToString());
             item.SubItems.Add(t.Origem);
             item.SubItems.Add(t.Repasse ?? "");
+            item.SubItems.Add("");
             item.Tag = t;
             if (t.FalhaRepasse != null)
-            {
                 item.ForeColor = Tema.Vermelho;
-                item.ToolTipText = "Repasse: " + t.FalhaRepasse;
+            if (t.SinaisLidos && t.SinaisModelo == Modelo)
+                MostrarSinais(item);
+            else
+            {
+                item.ToolTipText = DicaDaLinha(t);
+                marcarSinais.Start();
             }
             return item;
+        }
+
+        // Dica da linha da lista: falha do repasse e se abre a gaveta ou bipa.
+        string DicaDaLinha(Trabalho t)
+        {
+            string sinais = t.SinaisLidos && t.SinaisModelo == Modelo ? InterpretadorEscPos.DescreverSinais(t.AbreGaveta, t.Bipa) : "";
+            if (sinais.Length > 0)
+                sinais = char.ToUpper(sinais[0]) + sinais.Substring(1);
+            if (t.FalhaRepasse == null)
+                return sinais;
+            return "Repasse: " + t.FalhaRepasse + (sinais.Length > 0 ? "\n" + sinais : "");
+        }
+
+        void MostrarSinais(ListViewItem item)
+        {
+            Trabalho t = (Trabalho)item.Tag;
+            string texto = t.SinaisLidos && t.SinaisModelo == Modelo ? Sinais.Coluna(t) : "";
+            if (item.SubItems[5].Text != texto)
+                item.SubItems[5].Text = texto;
+            item.ToolTipText = DicaDaLinha(t);
+        }
+
+        // Calcula os sinais de algumas impressões por vez, sem travar a tela.
+        void MarcarSinaisPendentes()
+        {
+            int feitos = 0;
+            foreach (ListViewItem item in lista.Items)
+            {
+                Trabalho t = (Trabalho)item.Tag;
+                if (t.SinaisLidos && t.SinaisModelo == Modelo)
+                    continue;
+                if (feitos == 15)
+                    return;
+                Sinais.De(t, Modelo);
+                MostrarSinais(item);
+                feitos++;
+            }
+            marcarSinais.Stop();
+        }
+
+        // O modelo da aba mudou: as marcas podem mudar (ESC v e ESC p não são iguais em todo modelo).
+        void RefazerSinais()
+        {
+            foreach (ListViewItem item in lista.Items)
+                MostrarSinais(item);
+            marcarSinais.Start();
         }
 
         ListViewItem ItemDe(Trabalho t)
@@ -950,9 +1011,17 @@ namespace VisualizadorEscPos
             int comandos = Visao.Exibir(t.Dados, Colunas, Modelo, Zoom);
             if (termoBusca.Length > 0)
                 Visao.MarcarBusca(termoBusca);
+            // A prévia acabou de interpretar a impressão: aproveita para marcar a linha.
+            t.AbreGaveta = Visao.AbreGaveta;
+            t.Bipa = Visao.Bipa;
+            t.SinaisModelo = Modelo;
+            t.SinaisLidos = true;
+            ListViewItem linha = ItemDe(t);
+            if (linha != null)
+                MostrarSinais(linha);
             string quando = t.Hora.Date == DateTime.Today ? "às " + t.Hora.ToString("HH:mm:ss") : "em " + t.Hora.ToString("dd/MM/yyyy HH:mm:ss");
             DefinirSituacao("Impressão #" + t.Numero + " de " + t.Origem + " " + quando
-                + "  —  " + t.Dados.Length + " bytes  —  " + comandos + " comandos"
+                + "  —  " + t.Dados.Length + " bytes  —  " + comandos + " comandos" + Sinais.Situacao(t.AbreGaveta, t.Bipa)
                 + (t.FalhaRepasse != null ? "  —  repasse falhou: " + t.FalhaRepasse : ""));
         }
 
@@ -1171,7 +1240,7 @@ namespace VisualizadorEscPos
                     continue;
                 item.SubItems[4].Text = estado;
                 item.ForeColor = falha != null ? Tema.Vermelho : lista.ForeColor;
-                item.ToolTipText = falha != null ? "Repasse: " + falha : "";
+                item.ToolTipText = DicaDaLinha(t);
                 break;
             }
         }
@@ -1248,6 +1317,7 @@ namespace VisualizadorEscPos
                 abertas.Remove(this);
                 dicas.Dispose();
                 atrasoBusca.Dispose();
+                marcarSinais.Dispose();
             }
             base.Dispose(disposing);
         }

@@ -129,6 +129,9 @@ namespace VisualizadorEscPos
 
         public readonly List<Linha> Linhas = new List<Linha>();
         public readonly List<Comando> Comandos = new List<Comando>();
+        // A impressão manda abrir a gaveta ou bipar (qualquer modelo; ver Gaveta e Bipe).
+        public bool AbreGaveta;
+        public bool Bipa;
 
         public InterpretadorEscPos(byte[] dados, int colunas, Modelo modeloImpressora)
         {
@@ -179,6 +182,7 @@ namespace VisualizadorEscPos
             else if (b == 0x12) { estilo.FonteB = false; Registrar(ini, "DC2  condensado desligado"); }
             else if (b == 0x14 && modelo == Modelo.Daruma) { estilo.FonteB = false; Registrar(ini, "DC4  fonte A (normal)"); }
             else if (b == 0x05) Registrar(ini, DescreverEnq());
+            else if (b == 0x07) { Bipe(); Registrar(ini, "BEL  bipe"); }
             else Registrar(ini, "Controle 0x" + b.ToString("X2") + " (ignorado)");
         }
 
@@ -344,9 +348,9 @@ namespace VisualizadorEscPos
                     Registrar(ini, "ESC e " + n + "  recua o papel (ignorado)");
                     break;
                 case 'p':
-                    A(); A(); A();
-                    Aviso("[abre a gaveta]");
-                    Registrar(ini, "ESC p  pulso para abrir a gaveta");
+                    n = A(); A(); A();
+                    Gaveta((n & 1) != 0 ? 2 : 1);
+                    Registrar(ini, "ESC p " + n + "  pulso para abrir a gaveta" + ((n & 1) != 0 ? " 2" : ""));
                     break;
                 case 'i':
                     Corte(true);
@@ -381,8 +385,9 @@ namespace VisualizadorEscPos
                     Registrar(ini, "ESC c  configuração de painel/sensor");
                     break;
                 case 'B':
-                    A(); A();
-                    Registrar(ini, "ESC B  bipe");
+                    n = A(); A();
+                    Bipe();
+                    Registrar(ini, "ESC B " + n + "  bipe" + (n > 1 ? " (" + n + " vezes)" : ""));
                     break;
                 case '$':
                     A(); A();
@@ -426,6 +431,15 @@ namespace VisualizadorEscPos
                     break;
                 case (char)0xE5:
                     Registrar(ini, "ESC 0xE5  pede a configuração: guilhotina, colunas e página de código (Daruma)");
+                    break;
+                case '(':
+                    {
+                        int fn = A();
+                        Pular(A() + A() * 256);
+                        if (fn == 'A')
+                            Bipe();
+                        Registrar(ini, "ESC ( " + NomeByte((byte)fn) + (fn == 'A' ? "  bipe" : "  função estendida"));
+                    }
                     break;
                 default:
                     Registrar(ini, "ESC " + NomeByte(c) + "  comando não reconhecido");
@@ -493,12 +507,12 @@ namespace VisualizadorEscPos
                 case (byte)'v':
                     if (modelo == Modelo.Elgin) A();
                     A();
-                    Aviso("[abre a gaveta]");
+                    Gaveta(1);
                     Registrar(ini, "ESC v  abre a gaveta");
                     return true;
                 case 0x80:
                     A();
-                    Aviso("[abre a gaveta 2]");
+                    Gaveta(2);
                     Registrar(ini, "ESC 0x80  abre a gaveta 2");
                     return true;
                 case (byte)'(':
@@ -506,7 +520,7 @@ namespace VisualizadorEscPos
                         int fn = A();
                         Pular(A() + A() * 256);
                         if (fn == 'A')
-                            Aviso("[bipe]");
+                            Bipe();
                         Registrar(ini, "ESC ( " + NomeByte((byte)fn) + (fn == 'A' ? "  bipe" : "  função estendida"));
                     }
                     return true;
@@ -558,7 +572,7 @@ namespace VisualizadorEscPos
                     Registrar(ini, "ESC m  corte");
                     return true;
                 case (byte)'p':
-                    Aviso("[abre a gaveta]");
+                    Gaveta(1);
                     Registrar(ini, "ESC p  abre a gaveta");
                     return true;
                 case (byte)'b':
@@ -875,8 +889,26 @@ namespace VisualizadorEscPos
             }
             else if (c == 0x14)
             {
-                A(); A(); A();
-                Registrar(ini, "DLE DC4  comando em tempo real");
+                // DLE DC4 fn: 1 = pulso da gaveta (m t), 3 = bipe (a n r t1 t2),
+                // 2 = desligar (a b), 7 = status (m), 8 = limpar a memória (7 bytes).
+                int fn = A();
+                if (fn == 1)
+                {
+                    int m = A(); A();
+                    Gaveta((m & 1) != 0 ? 2 : 1);
+                    Registrar(ini, "DLE DC4 1  pulso em tempo real para abrir a gaveta" + ((m & 1) != 0 ? " 2" : ""));
+                }
+                else if (fn == 3)
+                {
+                    Pular(5);
+                    Bipe();
+                    Registrar(ini, "DLE DC4 3  bipe em tempo real");
+                }
+                else
+                {
+                    Pular(fn == 7 ? 1 : fn == 8 ? 7 : 2);
+                    Registrar(ini, "DLE DC4 " + fn + "  comando em tempo real");
+                }
             }
             else
                 Registrar(ini, "DLE " + NomeByte(c) + "  comando não reconhecido");
@@ -1342,6 +1374,29 @@ namespace VisualizadorEscPos
             l.Tipo = TipoLinha.Corte;
             l.Aviso = parcial ? "corte parcial" : "corte total";
             Guardar(l);
+        }
+
+        // Abrir a gaveta e bipar aparecem como aviso na prévia e ficam marcados
+        // para a lista de impressões e a barra de status.
+        void Gaveta(int qual)
+        {
+            AbreGaveta = true;
+            Aviso(qual == 2 ? "[abre a gaveta 2]" : "[abre a gaveta]");
+        }
+
+        void Bipe()
+        {
+            Bipa = true;
+            Aviso("[bipe]");
+        }
+
+        // Texto curto para a barra de status, ou "" quando não abre a gaveta nem bipa.
+        public static string DescreverSinais(bool abreGaveta, bool bipa)
+        {
+            if (abreGaveta && bipa) return "abre a gaveta e bipa";
+            if (abreGaveta) return "abre a gaveta";
+            if (bipa) return "bipa";
+            return "";
         }
 
         void Aviso(string texto)

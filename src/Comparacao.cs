@@ -266,7 +266,9 @@ namespace VisualizadorEscPos
             Botao(botaoProxima, "Próxima", "Próxima diferença (F8)");
             botaoAnterior.Click += delegate { Passo(-1); };
             botaoProxima.Click += delegate { Passo(1); };
-            botaoAnterior.Enabled = botaoProxima.Enabled = diferencas > 0;
+            // Sem diferenças os botões somem em vez de ficarem desabilitados, que no
+            // tema escuro deixa o texto ilegível.
+            botaoAnterior.Visible = botaoProxima.Visible = diferencas > 0;
             botaoProxima.Dock = DockStyle.Right;
             botaoAnterior.Dock = DockStyle.Right;
 

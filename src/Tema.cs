@@ -5,6 +5,7 @@ using System.Drawing.Text;
 using System.Windows.Forms;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 
 namespace VisualizadorEscPos
 {
@@ -17,7 +18,7 @@ namespace VisualizadorEscPos
 
         // Vagas usadas como fundo de controle e como cor de texto.
         public Color[] DeFundo { get { return new Color[] { Fundo, Superficie, Borda, Realce, AcentoClaro, Acento, Campo }; } }
-        public Color[] DeTexto { get { return new Color[] { Texto, TextoSuave, Acento, Verde, Vermelho, TextoNoAcento }; } }
+        public Color[] DeTexto { get { return new Color[] { Texto, TextoSuave, Acento, Verde, Vermelho, TextoNoAcento, TextoDesligado }; } }
         public Color[] Todas
         {
             get
@@ -63,7 +64,7 @@ namespace VisualizadorEscPos
             Verde = Color.FromArgb(74, 222, 128),
             Vermelho = Color.FromArgb(248, 113, 113),
             TextoNoAcento = Color.FromArgb(17, 24, 39),
-            TextoDesligado = Color.FromArgb(100, 105, 115),
+            TextoDesligado = Color.FromArgb(138, 144, 154),
             AbaSobMouse = Color.FromArgb(44, 46, 51),
             ZonaFundo = Color.FromArgb(32, 33, 37),
             ZonaBorda = Color.FromArgb(82, 86, 94),
@@ -185,7 +186,10 @@ namespace VisualizadorEscPos
 
             ListView lista = c as ListView;
             if (lista != null)
+            {
+                PrepararCabecalho(lista);
                 AtualizarItens(lista, de, para);
+            }
 
             ToolStrip barra = c as ToolStrip;
             if (barra != null)
@@ -195,6 +199,54 @@ namespace VisualizadorEscPos
 
             foreach (Control filho in c.Controls)
                 Atualizar(filho, de, para);
+        }
+
+        // No tema escuro o Windows desenha o texto do cabeçalho das listas em
+        // preto; então ali o cabeçalho é desenhado aqui, e os itens continuam
+        // com o desenho normal do Windows.
+        static readonly ConditionalWeakTable<ListView, object> listasPreparadas = new ConditionalWeakTable<ListView, object>();
+
+        static void PrepararCabecalho(ListView lista)
+        {
+            object marca;
+            if (!listasPreparadas.TryGetValue(lista, out marca))
+            {
+                listasPreparadas.Add(lista, new object());
+                lista.DrawColumnHeader += DesenharCabecalho;
+                lista.DrawItem += delegate(object s, DrawListViewItemEventArgs e) { e.DrawDefault = true; };
+                lista.DrawSubItem += delegate(object s, DrawListViewSubItemEventArgs e) { e.DrawDefault = true; };
+            }
+            if (lista.OwnerDraw != Escuro)
+            {
+                lista.OwnerDraw = Escuro;
+                lista.Invalidate();
+            }
+        }
+
+        static void DesenharCabecalho(object sender, DrawListViewColumnHeaderEventArgs e)
+        {
+            if (!Escuro)
+            {
+                e.DrawDefault = true;
+                return;
+            }
+            Rectangle r = e.Bounds;
+            using (SolidBrush fundo = new SolidBrush(Superficie))
+                e.Graphics.FillRectangle(fundo, r);
+            using (Pen caneta = new Pen(Borda))
+            {
+                e.Graphics.DrawLine(caneta, r.Left, r.Bottom - 1, r.Right, r.Bottom - 1);
+                e.Graphics.DrawLine(caneta, r.Right - 1, r.Top + 4, r.Right - 1, r.Bottom - 5);
+            }
+            TextFormatFlags alinhamento = TextFormatFlags.Left;
+            if (e.Header.TextAlign == HorizontalAlignment.Right)
+                alinhamento = TextFormatFlags.Right;
+            else if (e.Header.TextAlign == HorizontalAlignment.Center)
+                alinhamento = TextFormatFlags.HorizontalCenter;
+            Rectangle texto = Rectangle.FromLTRB(r.Left + 6, r.Top, r.Right - 6, r.Bottom);
+            TextRenderer.DrawText(e.Graphics, e.Header.Text, e.Font, texto, TextoSuave,
+                alinhamento | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
+                | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         }
 
         static void AtualizarItens(ListView lista, Paleta de, Paleta para)
@@ -442,6 +494,25 @@ namespace VisualizadorEscPos
             else
                 e.TextColor = Tema.Texto;
             base.OnRenderItemText(e);
+        }
+
+        // No tema escuro, o ícone de um botão desligado fica só mais apagado; o
+        // cinza que o Windows faz some no fundo escuro.
+        protected override void OnRenderItemImage(ToolStripItemImageRenderEventArgs e)
+        {
+            if (e.Item == null || e.Item.Enabled || e.Image == null || !Tema.Escuro)
+            {
+                base.OnRenderItemImage(e);
+                return;
+            }
+            System.Drawing.Imaging.ColorMatrix matriz = new System.Drawing.Imaging.ColorMatrix();
+            matriz.Matrix33 = 0.45f;
+            using (System.Drawing.Imaging.ImageAttributes atributos = new System.Drawing.Imaging.ImageAttributes())
+            {
+                atributos.SetColorMatrix(matriz);
+                Rectangle r = e.ImageRectangle;
+                e.Graphics.DrawImage(e.Image, r, 0, 0, e.Image.Width, e.Image.Height, GraphicsUnit.Pixel, atributos);
+            }
         }
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)

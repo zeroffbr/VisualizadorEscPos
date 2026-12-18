@@ -439,8 +439,15 @@ namespace VisualizadorEscPos
                 ? "Recebendo em " + (servidor.AceitaRede ? "todas as redes" : "127.0.0.1") + ":" + servidor.Porta
                 : erro ?? "Desligada";
             rotuloEstado.ForeColor = !ligado && erro != null ? Tema.Vermelho : Tema.Texto;
-            campoPorta.Enabled = !ligado;
-            checkRede.Enabled = !ligado;
+            // Travados enquanto ligada, sem Enabled = false: desabilitado, o Windows
+            // pinta o texto num cinza fixo que some no tema escuro.
+            campoPorta.ReadOnly = ligado;
+            campoPorta.Increment = ligado ? 0 : 1;
+            campoPorta.TabStop = !ligado;
+            campoPorta.ForeColor = ligado ? Tema.TextoDesligado : Tema.Texto;
+            checkRede.AutoCheck = !ligado;
+            checkRede.TabStop = !ligado;
+            checkRede.ForeColor = ligado ? Tema.TextoDesligado : Tema.Texto;
             botaoLigar.Text = ligado ? "Desligar" : "Ligar";
             botaoLigar.BackColor = ligado ? Tema.Realce : Tema.Acento;
             botaoLigar.ForeColor = ligado ? Tema.Texto : Tema.TextoNoAcento;

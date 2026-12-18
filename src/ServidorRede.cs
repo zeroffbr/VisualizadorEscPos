@@ -33,6 +33,10 @@ namespace VisualizadorEscPos
         public int Porta { get; private set; }
         public bool AceitaRede { get; private set; }
 
+        // Modelo da aba: decide como responder ao ENQ, que cada fabricante usa de um jeito.
+        volatile Modelo modelo = Modelo.Epson;
+        public Modelo Modelo { get { return modelo; } set { modelo = value; } }
+
         // A numeração continua depois da última impressão guardada no histórico.
         public void ContinuarDe(int ultimo)
         {
@@ -140,17 +144,133 @@ namespace VisualizadorEscPos
             }
         }
 
-        static void ResponderStatus(NetworkStream fluxo, byte[] buffer, int tamanho)
+        // Responde aos pedidos de status como uma impressora pronta, para o programa não travar
+        // esperando. Os pedidos de 3 bytes ou mais são respondidos onde estiverem. Os de 1 e 2
+        // bytes (ENQ, GS ENQ, ESC 0xC3...) só quando o trecho recebido não tem nada além de
+        // pedidos, porque esses bytes aparecem soltos no meio de imagens.
+        void ResponderStatus(NetworkStream fluxo, byte[] buffer, int tamanho)
         {
-            for (int i = 0; i + 2 < tamanho; i++)
+            bool soPedidos = SoConsultas(buffer, tamanho);
+            for (int i = 0; i < tamanho; i++)
             {
-                byte[] resposta = RespostaConsulta(buffer[i], buffer[i + 1], buffer[i + 2]);
-                if (resposta == null)
+                byte[] resposta;
+                int usados = Consulta(buffer, i, tamanho, out resposta);
+                if (usados == 0 || (usados < 3 && !soPedidos))
                     continue;
                 try { fluxo.Write(resposta, 0, resposta.Length); }
                 catch (IOException) { }
-                i += 2;
+                i += usados - 1;
             }
+        }
+
+        // Quantos bytes tem o pedido de status que começa em i (0 se não é um) e o que responder.
+        int Consulta(byte[] dados, int i, int fim, out byte[] resposta)
+        {
+            resposta = null;
+            int resta = fim - i;
+            byte a = dados[i];
+            Modelo modeloAtual = modelo;
+
+            // ENQ: um byte de status. Cada fabricante usa os bits de um jeito.
+            if (a == 0x05)
+            {
+                if (modeloAtual == Modelo.Bematech)
+                    resposta = new byte[] { BematechEnq };
+                else if (modeloAtual == Modelo.Daruma)
+                    resposta = new byte[] { DarumaEnq };
+                return resposta != null ? 1 : 0;
+            }
+            if (resta < 2)
+                return 0;
+            byte b = dados[i + 1];
+
+            // GS ENQ (Daruma): papel, tampa e gaveta.
+            if (a == 0x1D && b == 0x05)
+            {
+                resposta = new byte[] { DarumaGsEnq };
+                return 2;
+            }
+            // ESC 0xC7, ESC 0xC3 e ESC 0xE5 (Daruma): firmware, modelo e configuração, terminados em CR.
+            if (a == 0x1B && (b == 0xC7 || b == 0xC3 || b == 0xE5))
+            {
+                resposta = TextoDaruma(b == 0xC7 ? "1.00" : b == 0xC3 ? "DR800" : ConfiguracaoDaruma());
+                return 2;
+            }
+            if (resta < 3)
+                return 0;
+            byte n = dados[i + 2];
+
+            // GS 0xF8 '1' (Bematech): status estendido de 5 bytes.
+            if (a == 0x1D && b == 0xF8 && n == 0x31)
+            {
+                resposta = (byte[])BematechEstendido.Clone();
+                return 3;
+            }
+            if (a == 0x1D && b == 0xF9)
+            {
+                if (resta < 4)
+                    return 0;
+                byte m = dados[i + 3];
+                // GS 0xF9 'C' 0 (Bematech): conjunto de comandos em uso. 0 = ESC/Bema.
+                if (n == 0x43 && m == 0x00)
+                {
+                    resposta = new byte[] { 0x00 };
+                    return 4;
+                }
+                // GS 0xF9 0x27 n (Bematech): identificação, cada uma com tamanho fixo.
+                if (n == 0x27)
+                {
+                    resposta = InformacaoBematech(m);
+                    return resposta != null ? 4 : 0;
+                }
+                return 0;
+            }
+            resposta = RespostaConsulta(a, b, n);
+            return resposta != null ? 3 : 0;
+        }
+
+        // ENQ da Bematech: on-line (bit 0), cabeça abaixada (bit 3), comando executado (bit 5).
+        const byte BematechEnq = 0x29;
+        // ENQ da Daruma, como o ACBr lê: só o bit 4 (on-line) ligado.
+        const byte DarumaEnq = 0x10;
+        // GS ENQ da Daruma, como o ACBr lê: só o bit 4 (tampa fechada) ligado.
+        const byte DarumaGsEnq = 0x10;
+
+        // GS 0xF8 '1' da Bematech MP-4200 TH, com os bits fixos do manual.
+        // 1: pronta, on-line, buffer vazio. 2: com papel, gaveta em nível alto, sem erro, tampa fechada.
+        // 3: guilhotina presente e sem erro. 4: cabeça em temperatura normal, modo ESC/Bema. 5: firmware 1.0.
+        static readonly byte[] BematechEstendido = { 0x90, 0x91, 0x90, 0x91, 0x10 };
+
+        static byte[] InformacaoBematech(byte n)
+        {
+            switch (n)
+            {
+                case 0: case 0x30: return Ascii("MP-4200 TH");
+                case 1: case 0x31: return Ascii("VISUALIZADOR00000001");
+                case 2: case 0x32: return Ascii("1226");
+                case 3: case 0x33: return Ascii("010");
+                case 5: case 0x35: return Ascii("01/12/26 08:00:00");
+                case 8: case 0x38: return new byte[] { 0x03 };  // interface Ethernet
+                default: return null;
+            }
+        }
+
+        // Posições que o ACBr lê (contando de 1): 9 = guilhotina, 12 = colunas ('0' = 48), 40 = página de código.
+        static string ConfiguracaoDaruma()
+        {
+            char[] texto = new string('0', 48).ToCharArray();
+            texto[8] = '1';
+            return new string(texto);
+        }
+
+        static byte[] TextoDaruma(string texto)
+        {
+            return Ascii(texto + "\r");
+        }
+
+        static byte[] Ascii(string texto)
+        {
+            return System.Text.Encoding.ASCII.GetBytes(texto);
         }
 
         // DLE EOT n: status em tempo real. GS r n: papel e gaveta. GS I n: identificação da impressora.
@@ -184,14 +304,20 @@ namespace VisualizadorEscPos
             return resposta;
         }
 
-        // Conexão que só fez consultas de status não vira impressão na lista.
-        static bool SoConsultas(byte[] dados)
+        // Trecho que só tem pedidos de status, um atrás do outro.
+        bool SoConsultas(byte[] dados, int tamanho)
         {
-            if (dados.Length % 3 != 0)
+            if (tamanho == 0)
                 return false;
-            for (int i = 0; i < dados.Length; i += 3)
-                if (RespostaConsulta(dados[i], dados[i + 1], dados[i + 2]) == null)
+            int i = 0;
+            while (i < tamanho)
+            {
+                byte[] resposta;
+                int usados = Consulta(dados, i, tamanho, out resposta);
+                if (usados == 0)
                     return false;
+                i += usados;
+            }
             return true;
         }
 
@@ -199,7 +325,9 @@ namespace VisualizadorEscPos
         {
             if (acumulado.Length == 0)
                 return;
-            if (SoConsultas(acumulado.ToArray()))
+            byte[] dados = acumulado.ToArray();
+            // Conexão que só fez consultas de status não vira impressão na lista.
+            if (SoConsultas(dados, dados.Length))
             {
                 acumulado.SetLength(0);
                 return;
@@ -208,7 +336,7 @@ namespace VisualizadorEscPos
             t.Numero = Interlocked.Increment(ref numero);
             t.Hora = DateTime.Now;
             t.Origem = origem;
-            t.Dados = acumulado.ToArray();
+            t.Dados = dados;
             acumulado.SetLength(0);
             if (TrabalhoRecebido != null)
                 TrabalhoRecebido(t);

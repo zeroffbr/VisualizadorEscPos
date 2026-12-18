@@ -176,6 +176,7 @@ namespace VisualizadorEscPos
             else if (b == 0x0F) { estilo.FonteB = true; Registrar(ini, "SI  condensado ligado"); }
             else if (b == 0x12) { estilo.FonteB = false; Registrar(ini, "DC2  condensado desligado"); }
             else if (b == 0x14 && modelo == Modelo.Daruma) { estilo.FonteB = false; Registrar(ini, "DC4  fonte A (normal)"); }
+            else if (b == 0x05) Registrar(ini, DescreverEnq());
             else Registrar(ini, "Controle 0x" + b.ToString("X2") + " (ignorado)");
         }
 
@@ -414,6 +415,15 @@ namespace VisualizadorEscPos
                     break;
                 case 'L':
                     Registrar(ini, "ESC L  modo página (não simulado)");
+                    break;
+                case (char)0xC7:
+                    Registrar(ini, "ESC 0xC7  pede a versão do firmware (Daruma)");
+                    break;
+                case (char)0xC3:
+                    Registrar(ini, "ESC 0xC3  pede o modelo da impressora (Daruma)");
+                    break;
+                case (char)0xE5:
+                    Registrar(ini, "ESC 0xE5  pede a configuração: guilhotina, colunas e página de código (Daruma)");
                     break;
                 default:
                     Registrar(ini, "ESC " + NomeByte(c) + "  comando não reconhecido");
@@ -731,9 +741,35 @@ namespace VisualizadorEscPos
                     break;
                 case (char)0xF9:
                     n = A();
-                    if (n == 32) A();
-                    else if (n == 39) A();
-                    Registrar(ini, "GS 0xF9  configuração da Bematech");
+                    if (n == 39)
+                    {
+                        int m = A();
+                        Registrar(ini, "GS 0xF9 ' " + m + "  pede " + InformacaoBematech(m) + " (Bematech)");
+                    }
+                    else if (n == 'C')
+                    {
+                        A();
+                        Registrar(ini, "GS 0xF9 C  pede o conjunto de comandos em uso, ESC/Bema ou ESC/POS (Bematech)");
+                    }
+                    else if (n == ')')
+                    {
+                        A();
+                        Registrar(ini, "GS 0xF9 )  imprime a configuração (Bematech)");
+                    }
+                    else
+                    {
+                        if (n == 32) A();
+                        Registrar(ini, "GS 0xF9  configuração da Bematech");
+                    }
+                    break;
+                case (char)0xF8:
+                    n = A();
+                    Registrar(ini, "GS 0xF8 " + NomeByte((byte)n) + (n == '1'
+                        ? "  pedido de status estendido: 5 bytes com papel, tampa, gaveta, guilhotina e erros (Bematech)"
+                        : "  pedido de status (Bematech)"));
+                    break;
+                case (char)0x05:
+                    Registrar(ini, "GS ENQ  pedido de status de papel, tampa e gaveta (Daruma)");
                     break;
                 case 'W':
                     A(); A();
@@ -764,11 +800,20 @@ namespace VisualizadorEscPos
                     Registrar(ini, "GS f " + n + "  fonte do texto do código de barras: " + (hriFonteB ? "B" : "A"));
                     break;
                 case 'b':
+                    n = A();
+                    Registrar(ini, "GS b " + n + "  suavização " + Ligado(n));
+                    break;
                 case 'a':
+                    n = A();
+                    Registrar(ini, "GS a " + n + "  status automático " + (n == 0 ? "desligado" : "ligado"));
+                    break;
                 case 'r':
+                    n = A();
+                    Registrar(ini, "GS r " + n + "  pede o status " + (n % 48 == 2 ? "da gaveta" : "do papel"));
+                    break;
                 case 'I':
                     n = A();
-                    Registrar(ini, "GS " + (char)c + " " + n + "  configuração (código de barras/status)");
+                    Registrar(ini, "GS I " + n + "  pede " + IdentificacaoEpson(n));
                     break;
                 default:
                     Registrar(ini, "GS " + NomeByte(c) + "  comando não reconhecido");
@@ -807,10 +852,16 @@ namespace VisualizadorEscPos
         {
             if (p >= d.Length) { Registrar(ini, "DLE incompleto no fim do arquivo"); return; }
             byte c = d[p++];
-            if (c == 0x04 || c == 0x05)
+            if (c == 0x04)
             {
-                A();
-                Registrar(ini, "DLE " + (c == 0x04 ? "EOT" : "ENQ") + "  pedido de status");
+                int n = A();
+                string[] tipos = { "da impressora", "off-line (tampa, papel parado)", "de erro", "do sensor de papel" };
+                Registrar(ini, "DLE EOT " + n + "  pedido de status " + (n >= 1 && n <= 4 ? tipos[n - 1] : "em tempo real"));
+            }
+            else if (c == 0x05)
+            {
+                int n = A();
+                Registrar(ini, "DLE ENQ " + n + "  pede para a impressora se recuperar de erro");
             }
             else if (c == 0x14)
             {
@@ -819,6 +870,45 @@ namespace VisualizadorEscPos
             }
             else
                 Registrar(ini, "DLE " + NomeByte(c) + "  comando não reconhecido");
+        }
+
+        string DescreverEnq()
+        {
+            if (modelo == Modelo.Bematech)
+                return "ENQ  pedido de status: on-line, papel, gaveta e cabeça (Bematech)";
+            if (modelo == Modelo.Daruma)
+                return "ENQ  pedido de status: on-line, papel, tampa e erro (Daruma)";
+            return "ENQ  pedido de status da Bematech ou da Daruma (sem resposta neste modelo)";
+        }
+
+        static string InformacaoBematech(int n)
+        {
+            switch (n % 48)
+            {
+                case 0: return "o código do produto";
+                case 1: return "o número de série";
+                case 2: return "a data de fabricação";
+                case 3: return "a versão do firmware";
+                case 5: return "a data e hora de fabricação";
+                case 8: return "o tipo de interface";
+                default: return "uma informação da impressora";
+            }
+        }
+
+        static string IdentificacaoEpson(int n)
+        {
+            switch (n)
+            {
+                case 1: case 49: return "o código do modelo";
+                case 2: case 50: return "o tipo da impressora";
+                case 3: case 51: return "a versão do firmware (código)";
+                case 65: return "a versão do firmware";
+                case 66: return "o fabricante";
+                case 67: return "o nome do modelo";
+                case 68: return "o número de série";
+                case 69: return "o tipo de fonte";
+                default: return "a identificação da impressora";
+            }
         }
 
         static string DescreverModo(int n)

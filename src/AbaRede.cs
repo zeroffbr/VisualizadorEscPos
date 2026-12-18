@@ -359,6 +359,7 @@ namespace VisualizadorEscPos
 
         protected override void FormatoMudou()
         {
+            servidor.Modelo = Modelo;
             if (carregando)
                 return;
             Config.Gravar(Chave("colunas"), Colunas);

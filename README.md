@@ -70,12 +70,32 @@ Exemplo com as quatro impressoras do Lógica:
 - **Modelo** e **Colunas** valem para cada aba separadamente, então a COZINHA pode ser Bematech de 48 colunas e o CAIXA Epson de 32.
 - Duas abas não podem ficar ligadas na mesma porta. Se tentar, a aba avisa qual outra aba já está usando a porta.
 - Uma impressão termina quando a conexão fecha ou quando ela fica 0,7 s sem receber dados. Assim, cada impressão fica separada mesmo se o ACBr deixar a porta aberta.
-- Pedidos de status da Epson (`DLE EOT`) recebem a resposta "impressora pronta".
+- Os pedidos de status da Epson, da Bematech e da Daruma recebem a resposta "impressora pronta". Veja [Pedidos de status](#pedidos-de-status).
 - **Aceitar de outros computadores** recebe impressões vindas de outra máquina da rede. O Windows pode pedir liberação no firewall.
 - Clique com o botão direito numa impressão para salvá-la como `.prn` ou apagá-la, ou para limpar o histórico. A tecla Delete também apaga.
 - O programa lembra as abas de rede abertas ao ser fechado, na mesma ordem: cada uma volta com o nome, a porta, o modelo, as colunas e a opção de aceitar outros computadores, ligada se estava ligada. Isso fica guardado em `%APPDATA%\VisualizadorEscPos\config.ini`.
 - Fechar uma aba desliga aquela impressora e esquece a configuração e o histórico dela.
 - Quem usava a versão com uma aba só não perde a porta: ela passa a ser a da primeira aba.
+
+### Pedidos de status
+
+Programas como o ACBr perguntam o estado da impressora antes ou depois de imprimir e ficam esperando a resposta. Cada aba Rede responde como uma impressora pronta: on-line, com papel, tampa fechada, gaveta fechada e sem erro. Uma conexão que só fez perguntas de status não aparece na lista de impressões.
+
+| Pedido | Bytes | Resposta |
+| --- | --- | --- |
+| Epson `DLE EOT n` (n de 1 a 4) | `10 04 n` | `12` |
+| Epson `GS r n` e `GS I n` | `1D 72 n`, `1D 49 n` | papel e gaveta ok, identificação de uma TM-T20 |
+| Bematech status estendido | `1D F8 31` | 5 bytes: `90 91 90 91 10` |
+| Bematech conjunto de comandos | `1D F9 43 00` | `00` (ESC/Bema) |
+| Bematech identificação | `1D F9 27 n` | produto `MP-4200 TH`, número de série, data, firmware, interface Ethernet |
+| Bematech `ENQ` | `05` | `29`, só em aba com modelo Bematech |
+| Daruma `ENQ` | `05` | `10`, só em aba com modelo Daruma |
+| Daruma `GS ENQ` | `1D 05` | `10` |
+| Daruma firmware, modelo e configuração | `1B C7`, `1B C3`, `1B E5` | texto terminado em CR (`1.00`, `DR800`, configuração de 48 colunas com guilhotina) |
+
+- O `ENQ` sozinho quer dizer coisas diferentes na Bematech e na Daruma, por isso a resposta segue o **Modelo** da aba. Com Epson e compatíveis ou Elgin, o `ENQ` fica sem resposta.
+- Os pedidos de 1 e 2 bytes (`ENQ`, `GS ENQ`, `ESC 0xC7`...) só são respondidos quando chegam sozinhos, sem impressão junto, porque esses bytes aparecem soltos no meio de imagens. É assim que o ACBr manda.
+- Na lista de **Comandos**, esses pedidos aparecem com o nome e o que perguntam, por exemplo `GS 0xF8 1  pedido de status estendido`, em vez de comando não reconhecido.
 
 ### Histórico em disco
 

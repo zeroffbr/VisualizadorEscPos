@@ -127,25 +127,35 @@ namespace VisualizadorEscPos
         }
 
         // Um pixel da imagem vira um ponto da impressora (203 pontos por polegada), como
-        // no programa que grava o logotipo. Se a imagem passa da largura do papel, ela é
-        // reduzida para caber. O que é transparente fica branco; cada pixel fica preto
-        // quando é mais escuro que o cinza do meio, porque a térmica só faz preto ou nada.
+        // no programa que grava o logotipo, e a escala do comando repete cada ponto.
+        // Se o resultado passa da largura do papel, a imagem original é reduzida uma vez
+        // só, direto para o tamanho final, e só depois vira preto e branco; assim letras
+        // pequenas continuam legíveis, em vez de virar pontinhos. O que é transparente
+        // fica branco; cada pixel fica preto quando é mais escuro que o cinza do meio,
+        // porque a térmica só faz preto ou nada.
         static bool[,] Converter(Bitmap original, int escalaX, int escalaY, int larguraPapel)
         {
-            int largura = original.Width;
-            int altura = original.Height;
-            int limite = Math.Max(8, larguraPapel / escalaX);
-            if (largura > limite)
+            int finalX = original.Width * escalaX;
+            int finalY = original.Height * escalaY;
+            int limite = Math.Max(8, larguraPapel);
+            if (finalX > limite)
             {
-                altura = Math.Max(1, (int)Math.Round((double)altura * limite / largura));
-                largura = limite;
+                finalY = Math.Max(1, (int)Math.Round((double)finalY * limite / finalX));
+                finalX = limite;
             }
-            int limiteAltura = AlturaMaxima / escalaY;
-            if (altura > limiteAltura)
+            if (finalY > AlturaMaxima)
             {
-                largura = Math.Max(1, (int)Math.Round((double)largura * limiteAltura / altura));
-                altura = limiteAltura;
+                finalX = Math.Max(1, (int)Math.Round((double)finalX * AlturaMaxima / finalY));
+                finalY = AlturaMaxima;
             }
+
+            // Sem redução, desenha no tamanho original e repete os pontos, como a impressora.
+            // Com redução, desenha direto no tamanho final e não repete nada.
+            bool inteira = finalX == original.Width * escalaX && finalY == original.Height * escalaY;
+            int repeteX = inteira ? escalaX : 1;
+            int repeteY = inteira ? escalaY : 1;
+            int largura = inteira ? original.Width : finalX;
+            int altura = inteira ? original.Height : finalY;
 
             int[] pixels = new int[largura * altura];
             using (Bitmap tela = new Bitmap(largura, altura, PixelFormat.Format32bppArgb))
@@ -153,8 +163,7 @@ namespace VisualizadorEscPos
                 using (Graphics g = Graphics.FromImage(tela))
                 {
                     g.Clear(Color.White);
-                    g.InterpolationMode = largura == original.Width && altura == original.Height
-                        ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
+                    g.InterpolationMode = inteira ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
                     g.PixelOffsetMode = PixelOffsetMode.Half;
                     g.CompositingMode = CompositingMode.SourceOver;
                     g.DrawImage(original, new Rectangle(0, 0, largura, altura));
@@ -171,7 +180,7 @@ namespace VisualizadorEscPos
                 }
             }
 
-            bool[,] pontos = new bool[largura * escalaX, altura * escalaY];
+            bool[,] pontos = new bool[largura * repeteX, altura * repeteY];
             for (int y = 0; y < altura; y++)
                 for (int x = 0; x < largura; x++)
                 {
@@ -179,9 +188,9 @@ namespace VisualizadorEscPos
                     int r = (c >> 16) & 0xFF, gr = (c >> 8) & 0xFF, b = c & 0xFF;
                     if (r * 299 + gr * 587 + b * 114 >= 128000)
                         continue;
-                    for (int i = 0; i < escalaX; i++)
-                        for (int j = 0; j < escalaY; j++)
-                            pontos[x * escalaX + i, y * escalaY + j] = true;
+                    for (int i = 0; i < repeteX; i++)
+                        for (int j = 0; j < repeteY; j++)
+                            pontos[x * repeteX + i, y * repeteY + j] = true;
                 }
             return pontos;
         }

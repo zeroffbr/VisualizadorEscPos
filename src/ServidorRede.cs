@@ -144,18 +144,66 @@ namespace VisualizadorEscPos
         {
             for (int i = 0; i + 2 < tamanho; i++)
             {
-                if (buffer[i] == 0x10 && buffer[i + 1] == 0x04 && buffer[i + 2] >= 1 && buffer[i + 2] <= 4)
-                {
-                    try { fluxo.WriteByte(0x12); }
-                    catch (IOException) { }
-                }
+                byte[] resposta = RespostaConsulta(buffer[i], buffer[i + 1], buffer[i + 2]);
+                if (resposta == null)
+                    continue;
+                try { fluxo.Write(resposta, 0, resposta.Length); }
+                catch (IOException) { }
+                i += 2;
             }
+        }
+
+        // DLE EOT n: status em tempo real. GS r n: papel e gaveta. GS I n: identificação da impressora.
+        static byte[] RespostaConsulta(byte a, byte b, byte n)
+        {
+            if (a == 0x10 && b == 0x04 && n >= 1 && n <= 4)
+                return new byte[] { 0x12 };
+            if (a == 0x1D && b == 0x72 && (n == 1 || n == 2 || n == 49 || n == 50))
+                return new byte[] { 0x00 };
+            if (a != 0x1D || b != 0x49)
+                return null;
+            switch (n)
+            {
+                case 1: case 49: return new byte[] { 0x20 };
+                case 2: case 50: return new byte[] { 0x02 };
+                case 3: case 51: return new byte[] { 0x01 };
+                case 65: return TextoIdentificacao("1.00 ESC/POS");
+                case 66: return TextoIdentificacao("EPSON");
+                case 67: return TextoIdentificacao("TM-T20");
+                case 68: return TextoIdentificacao("VISUALIZADOR");
+                case 69: return TextoIdentificacao("PC437");
+                default: return null;
+            }
+        }
+
+        static byte[] TextoIdentificacao(string texto)
+        {
+            byte[] resposta = new byte[texto.Length + 2];
+            resposta[0] = 0x5F;
+            System.Text.Encoding.ASCII.GetBytes(texto, 0, texto.Length, resposta, 1);
+            return resposta;
+        }
+
+        // Conexão que só fez consultas de status não vira impressão na lista.
+        static bool SoConsultas(byte[] dados)
+        {
+            if (dados.Length % 3 != 0)
+                return false;
+            for (int i = 0; i < dados.Length; i += 3)
+                if (RespostaConsulta(dados[i], dados[i + 1], dados[i + 2]) == null)
+                    return false;
+            return true;
         }
 
         void Entregar(MemoryStream acumulado, string origem)
         {
             if (acumulado.Length == 0)
                 return;
+            if (SoConsultas(acumulado.ToArray()))
+            {
+                acumulado.SetLength(0);
+                return;
+            }
             Trabalho t = new Trabalho();
             t.Numero = Interlocked.Increment(ref numero);
             t.Hora = DateTime.Now;
